@@ -81,3 +81,8 @@ textarea{display:block;width:100%;margin-top:7px;padding:12px;border:1px solid v
 .noteedit{display:flex;flex-direction:column;gap:8px;width:300px;max-width:80vw}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:80;background:#26342e;color:#fff;padding:12px 18px;border-radius:12px;max-width:90vw}
 @media(max-width:800px){.landgrid{grid-template-columns:1fr;padding:36px 20px}.bigh{font-size:34px}.menubtn span{display:none}}
+.pdfpage{position:relative;line-height:0}.pdfpage canvas{display:block}
+.textLayer span{color:transparent!important}.textLayer ::selection{background:#3b82f66b}
+.textLayer{position:absolute;inset:0;overflow:hidden;line-height:1;text-size-adjust:none;transform-origin:0 0;z-index:2}
+.textLayer span,.textLayer br{position:absolute;white-space:pre;cursor:text;transform-origin:0 0}
+.textLayer .endOfContent{display:block;position:absolute;inset:100% 0 0;z-index:-1;cursor:default;user-select:none}

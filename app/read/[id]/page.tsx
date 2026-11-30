@@ -283,11 +283,11 @@ export default function ReadPage() {
 
     {sel && <div className="selbar">
       {!noting ? <>
-        <button className="small" onClick={() => saveSel(false)}>Highlight</button>
+        {isEpub && <button className="small" onClick={() => saveSel(false)}>Highlight</button>}
         <button className="small" onClick={() => setNoting(true)}>Add note</button>
         <button className="secondary small" onClick={() => setSel(null)}>✕</button></> :
         <div className="noteedit">
-          <p className="muted">“{sel.text.slice(0, 80)}”</p>
+          <p className="muted">{sel.cfi.startsWith("page:") ? sel.text.slice(0, 90) : `“${sel.text.slice(0, 80)}”`}</p>
           <textarea autoFocus value={noteText} onChange={e => setNoteText(e.target.value)} placeholder="Write your note…" />
           <div className="actions"><button className="small" onClick={() => saveSel(true)}>Save note</button>
             <button className="secondary small" onClick={() => { setNoting(false); setNoteText(""); }}>Cancel</button></div>
@@ -301,7 +301,7 @@ export default function ReadPage() {
         <div className={`stage ${mode} ${flip}`}><div ref={viewer} className="viewer" /></div>
         <button className="edge right" aria-label="Next page" onClick={() => turn("next")}>›</button>
       </>}
-      {isPdf && url && <PdfReader url={url} initialPage={Number(cfiRef.current) || 1} onProgress={saveProgress} />}
+      {isPdf && url && <PdfReader url={url} initialPage={Number(cfiRef.current) || 1} onProgress={saveProgress} onSelect={t => setSel({ cfi: `page:${locRef.current}`, text: `Page ${locRef.current} — “${t.slice(0, 300)}”` })} />}
       {isImage && urls.length > 0 && <ImageReader urls={urls} initialPage={Number(cfiRef.current) || 1} onProgress={saveProgress} />}
     </main>
 

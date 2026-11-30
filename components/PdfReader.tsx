@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 
-export default function PdfReader({ url, initialPage, onProgress }: {
-  url: string; initialPage: number; onProgress: (loc: string, pct: number) => void;
+export default function PdfReader({ url, initialPage, onProgress, onSelect }: {
+  url: string; initialPage: number; onProgress: (loc: string, pct: number) => void; onSelect?: (text: string) => void;
 }) {
+  const textRef = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const docRef = useRef<any>(null);
   const [page, setPage] = useState(initialPage || 1);
@@ -41,6 +42,16 @@ export default function PdfReader({ url, initialPage, onProgress }: {
       c.style.width = vp.width / dpr + "px"; c.style.height = vp.height / dpr + "px";
       task = p.render({ canvasContext: c.getContext("2d")!, viewport: vp });
       try { await task.promise; } catch {}
+      const tc = textRef.current;
+      if (dead || !tc) return;
+      try {
+        const pdfjs: any = await import("pdfjs-dist/build/pdf");
+        const tv = p.getViewport({ scale: zoom });
+        tc.innerHTML = "";
+        tc.style.setProperty("--scale-factor", String(zoom));
+        tc.style.width = tv.width + "px"; tc.style.height = tv.height + "px";
+        pdfjs.renderTextLayer({ textContentSource: await p.getTextContent(), container: tc, viewport: tv, textDivs: [] });
+      } catch {}
     })();
     onProgress(String(n), n / total);
     return () => { dead = true; task?.cancel(); };
@@ -65,6 +76,9 @@ export default function PdfReader({ url, initialPage, onProgress }: {
       <button className="secondary small" onClick={() => setZoom(z => Math.max(0.5, z - 0.2))}>−</button>
       <button className="secondary small" onClick={() => setZoom(z => Math.min(3, z + 0.2))}>+</button>
     </div>
-    {err ? <p className="message">{err}</p> : <div className="pdfscroll"><canvas ref={canvas} /></div>}
+    {err ? <p className="message">{err}</p> : <div className="pdfscroll"
+      onMouseUp={() => setTimeout(() => { const t = window.getSelection()?.toString().trim(); if (t && onSelect) onSelect(t); }, 50)}
+      onTouchEnd={() => setTimeout(() => { const t = window.getSelection()?.toString().trim(); if (t && onSelect) onSelect(t); }, 400)}>
+      <div className="pdfpage"><canvas ref={canvas} /><div ref={textRef} className="textLayer" style={{ opacity: 1 }} /></div></div>}
   </div>;
 }
