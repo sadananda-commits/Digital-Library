@@ -1,0 +1,285 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+import PdfReader from "@/components/PdfReader";
+import ImageReader from "@/components/ImageReader";
+
+type Book = { id: string; title: string; file_path: string; file_type: string; pages: string[] | null };
+type Theme = "light" | "sepia" | "dark";
+type Mode = "kindle" | "book";
+type TocItem = { label: string; href: string };
+type Mark = { id: string; location: string; label: string };
+type Note = { id: string; cfi_range: string; text: string; note: string };
+type Hit = { cfi: string; excerpt: string };
+const HL = { fill: "#f5c542", "fill-opacity": "0.4" };
+
+const THEMES: Record<Theme, { bg: string; fg: string }> = {
+  light: { bg: "#fbfaf6", fg: "#26342e" },
+  sepia: { bg: "#f4ecd8", fg: "#5b4636" },
+  dark: { bg: "#17201b", fg: "#d9ded8" }
+};
+
+export default function ReadPage() {
+  const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+  const supabase = useMemo(() => createClient(), []);
+  const viewer = useRef<HTMLDivElement>(null);
+  const rendRef = useRef<any>(null);
+  const bookRef = useRef<any>(null);
+  const cfiRef = useRef<string | null>(null);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const userRef = useRef<string | null>(null);
+
+  const [book, setBook] = useState<Book | null>(null);
+  const [url, setUrl] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [theme, setTheme] = useState<Theme>("light");
+  const [mode, setMode] = useState<Mode>("kindle");
+  const [font, setFont] = useState(110);
+  const [ready, setReady] = useState(false);
+  const [pct, setPct] = useState(0);
+  const [toc, setToc] = useState<TocItem[]>([]);
+  const [marks, setMarks] = useState<Mark[]>([]);
+  const [panel, setPanel] = useState<"" | "toc" | "marks" | "aa" | "notes" | "search">("");
+  const [flip, setFlip] = useState("");
+  const [urls, setUrls] = useState<string[]>([]);
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [sel, setSel] = useState<{ cfi: string; text: string } | null>(null);
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<Hit[]>([]);
+  const [searching, setSearching] = useState(false);
+
+  // restore reader preferences
+  useEffect(() => {
+    try {
+      const p = JSON.parse(localStorage.getItem("ll-prefs") || "{}");
+      if (p.theme) setTheme(p.theme);
+      if (p.mode) setMode(p.mode);
+      if (p.font) setFont(p.font);
+    } catch {}
+  }, []);
+  useEffect(() => {
+    try { localStorage.setItem("ll-prefs", JSON.stringify({ theme, mode, font })); } catch {}
+  }, [theme, mode, font]);
+
+  // load book, saved position and bookmarks
+  useEffect(() => {
+    (async () => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) { router.replace("/"); return; }
+      userRef.current = user.id;
+      const { data: b, error: e } = await supabase.from("books").select("id,title,file_path,file_type,pages").eq("id", id).single();
+      if (e || !b) { setError("Book not found."); return; }
+      const { data: prog } = await supabase.from("reading_progress").select("location,percentage").eq("book_id", id).maybeSingle();
+      if (prog) { cfiRef.current = prog.location; setPct(Number(prog.percentage) || 0); }
+      const { data: bm } = await supabase.from("bookmarks").select("id,location,label").eq("book_id", id).order("created_at");
+      setMarks((bm ?? []) as Mark[]);
+      const { data: an } = await supabase.from("annotations").select("id,cfi_range,text,note").eq("book_id", id).order("created_at");
+      setNotes((an ?? []) as Note[]);
+      if (b.file_type.startsWith("image/")) {
+        const { data: us, error: ue } = await supabase.storage.from("family-books").createSignedUrls([b.file_path, ...(b.pages ?? [])], 3600);
+        if (ue || !us) { setError(ue?.message ?? "Could not open pages."); return; }
+        setUrls(us.map((x: any) => x.signedUrl));
+      }
+      const { data: s, error: se } = await supabase.storage.from("family-books").createSignedUrl(b.file_path, 3600);
+      if (se || !s) { setError(se?.message ?? "Could not open file."); return; }
+      setBook(b as Book);
+      setUrl(s.signedUrl);
+    })();
+  }, [id, router, supabase]);
+
+  function saveProgress(location: string, percentage: number) {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      if (!userRef.current) return;
+      supabase.from("reading_progress").upsert(
+        { book_id: id, user_id: userRef.current, location, percentage, updated_at: new Date().toISOString() },
+        { onConflict: "book_id,user_id" }
+      );
+    }, 800);
+  }
+
+  // EPUB rendering (re-created when the reading mode changes)
+  const isEpub = !!book && (book.file_type.includes("epub") || book.file_path.toLowerCase().endsWith(".epub"));
+  useEffect(() => {
+    if (!isEpub || !url || !viewer.current) return;
+    let cancelled = false;
+    let rendition: any, b: any;
+    setReady(false);
+    (async () => {
+      try {
+        const ePub = (await import("epubjs")).default;
+        const buf = await (await fetch(url)).arrayBuffer();
+        if (cancelled || !viewer.current) return;
+        b = ePub(buf, { openAs: "binary" });
+        bookRef.current = b;
+        rendition = b.renderTo(viewer.current, {
+          width: "100%", height: "100%", flow: "paginated", spread: mode === "book" ? "always" : "none"
+        });
+        rendRef.current = rendition;
+        rendition.on("relocated", (loc: any) => {
+          cfiRef.current = loc.start.cfi;
+          const p = b.locations?.length() ? b.locations.percentageFromCfi(loc.start.cfi) : loc.start.percentage ?? 0;
+          setPct(p);
+          saveProgress(loc.start.cfi, p);
+        });
+        rendition.on("selected", (cfiRange: string, contents: any) => {
+          const text = contents.window.getSelection()?.toString() ?? "";
+          if (text.trim()) setSel({ cfi: cfiRange, text: text.trim() });
+        });
+        rendition.on("keyup", (ev: KeyboardEvent) => {
+          if (ev.key === "ArrowRight") turn("next");
+          if (ev.key === "ArrowLeft") turn("prev");
+        });
+        b.loaded.navigation.then((n: any) => setToc(n.toc.map((t: any) => ({ label: String(t.label).trim(), href: t.href }))));
+        await rendition.display(cfiRef.current || undefined);
+        setReady(true);
+        notes.forEach(n => rendition.annotations.highlight(n.cfi_range, {}, () => {}, "hl", HL));
+        b.ready.then(() => b.locations.generate(1000)).then(() => {
+          if (!cancelled && cfiRef.current) setPct(b.locations.percentageFromCfi(cfiRef.current));
+        });
+      } catch (e) {
+        if (!cancelled) setError("This EPUB could not be opened.");
+      }
+    })();
+    return () => { cancelled = true; try { rendition?.destroy(); b?.destroy(); } catch {} };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEpub, url, mode]);
+
+  // theme + font size
+  useEffect(() => {
+    const r = rendRef.current;
+    if (!r || !ready) return;
+    const t = THEMES[theme];
+    r.themes.override("color", t.fg);
+    r.themes.override("background", t.bg);
+    r.themes.override("line-height", "1.7");
+    r.themes.fontSize(`${font}%`);
+  }, [ready, theme, font, mode]);
+
+  function turn(dir: "next" | "prev") {
+    const r = rendRef.current;
+    if (!r) return;
+    setFlip(dir === "next" ? "flip-next" : "flip-prev");
+    setTimeout(() => setFlip(""), 450);
+    dir === "next" ? r.next() : r.prev();
+  }
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "ArrowRight") turn("next");
+      if (e.key === "ArrowLeft") turn("prev");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  async function addBookmark() {
+    if (!cfiRef.current || !userRef.current) return;
+    const label = `${Math.round(pct * 100)}% through the book`;
+    const { data, error: e } = await supabase.from("bookmarks")
+      .insert({ book_id: id, user_id: userRef.current, location: cfiRef.current, label }).select("id,location,label").single();
+    if (!e && data) setMarks(m => [...m, data as Mark]);
+  }
+  async function removeBookmark(mid: string) {
+    await supabase.from("bookmarks").delete().eq("id", mid);
+    setMarks(m => m.filter(x => x.id !== mid));
+  }
+  async function saveSel(withNote: boolean) {
+    if (!sel || !userRef.current) return;
+    const note = withNote ? (window.prompt("Your note") ?? "") : "";
+    if (withNote && !note.trim()) return;
+    const { data, error: e } = await supabase.from("annotations")
+      .insert({ book_id: id, user_id: userRef.current, cfi_range: sel.cfi, text: sel.text.slice(0, 500), note })
+      .select("id,cfi_range,text,note").single();
+    if (!e && data) {
+      setNotes(n => [...n, data as Note]);
+      rendRef.current?.annotations.highlight(sel.cfi, {}, () => {}, "hl", HL);
+    }
+    setSel(null);
+  }
+  async function removeNote(n: Note) {
+    await supabase.from("annotations").delete().eq("id", n.id);
+    try { rendRef.current?.annotations.remove(n.cfi_range, "highlight"); } catch {}
+    setNotes(x => x.filter(y => y.id !== n.id));
+  }
+  async function runSearch() {
+    const b = bookRef.current, q = query.trim();
+    if (!b || !q) return;
+    setSearching(true); setHits([]);
+    const out: Hit[] = [];
+    await Promise.all(b.spine.spineItems.map((item: any) =>
+      item.load(b.load.bind(b)).then(() => {
+        item.find(q).forEach((f: any) => out.push({ cfi: f.cfi, excerpt: f.excerpt }));
+        item.unload();
+      }).catch(() => {})));
+    setHits(out.slice(0, 50)); setSearching(false);
+  }
+  function go(target: string) { rendRef.current?.display(target); setPanel(""); }
+
+  const t = THEMES[theme];
+  const isPdf = !!book && (book.file_type === "application/pdf" || book.file_path.toLowerCase().endsWith(".pdf"));
+  const isImage = !!book && book.file_type.startsWith("image/");
+
+  return <div className="reader" style={{ background: t.bg, color: t.fg }}>
+    <header className="rbar">
+      <button className="secondary small" onClick={() => router.push("/")}>← Library</button>
+      <b className="rtitle">{book?.title ?? "Loading…"}</b>
+      {isEpub && <div className="rtools">
+        <button className="secondary small" onClick={() => setPanel(panel === "toc" ? "" : "toc")}>Contents</button>
+        <button className="secondary small" onClick={() => setPanel(panel === "aa" ? "" : "aa")}>Aa</button>
+        <button className="secondary small" onClick={() => setPanel(panel === "search" ? "" : "search")}>Search</button>
+        <button className="secondary small" onClick={() => setPanel(panel === "notes" ? "" : "notes")}>Notes ({notes.length})</button>
+        <button className="secondary small" onClick={() => setPanel(panel === "marks" ? "" : "marks")}>Bookmarks ({marks.length})</button>
+        <button className="small" onClick={addBookmark}>+ Bookmark</button>
+      </div>}
+    </header>
+
+    {panel && <aside className="rpanel">
+      {panel === "toc" && (toc.length ? toc.map(i => <button key={i.href} className="rlink" onClick={() => go(i.href)}>{i.label}</button>) : <p className="muted">No chapters found.</p>)}
+      {panel === "marks" && (marks.length ? marks.map(m => <div key={m.id} className="rmark">
+        <button className="rlink" onClick={() => go(m.location)}>{m.label}</button>
+        <button className="secondary small" onClick={() => removeBookmark(m.id)}>✕</button></div>) : <p className="muted">No bookmarks yet.</p>)}
+      {panel === "notes" && (notes.length ? notes.map(n => <div key={n.id} className="note">
+        <button className="rlink" onClick={() => go(n.cfi_range)}>“{n.text.slice(0, 120)}”</button>
+        {n.note && <p>{n.note}</p>}
+        <button className="secondary small" onClick={() => removeNote(n)}>Delete</button></div>) : <p className="muted">Select text in the book to highlight it or add a note.</p>)}
+      {panel === "search" && <div className="hits">
+        <div className="actions"><input value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => e.key === "Enter" && runSearch()} placeholder="Search this book" />
+          <button className="small" onClick={runSearch}>{searching ? "…" : "Go"}</button></div>
+        {hits.map(h => <button key={h.cfi} className="rlink" onClick={() => go(h.cfi)}>{h.excerpt.trim()}</button>)}
+        {!searching && !hits.length && query && <p className="muted">Press Go to search.</p>}
+      </div>}
+      {panel === "aa" && <div>
+        <p><b>Text size</b></p>
+        <div className="actions"><button className="secondary small" onClick={() => setFont(f => Math.max(70, f - 10))}>A−</button>
+          <span>{font}%</span><button className="secondary small" onClick={() => setFont(f => Math.min(220, f + 10))}>A+</button></div>
+        <p><b>Theme</b></p>
+        <div className="actions">{(["light", "sepia", "dark"] as Theme[]).map(x => <button key={x} className={x === theme ? "" : "secondary"} onClick={() => setTheme(x)}>{x}</button>)}</div>
+        <p><b>Reading style</b></p>
+        <div className="actions"><button className={mode === "kindle" ? "" : "secondary"} onClick={() => setMode("kindle")}>Kindle-style</button>
+          <button className={mode === "book" ? "" : "secondary"} onClick={() => setMode("book")}>Page-turning book</button></div>
+      </div>}
+    </aside>}
+
+    {sel && <div className="selbar">
+      <button className="small" onClick={() => saveSel(false)}>Highlight</button>
+      <button className="small" onClick={() => saveSel(true)}>Add note</button>
+      <button className="secondary small" onClick={() => setSel(null)}>✕</button></div>}
+    {error && <p className="message">{error}</p>}
+
+    <main className="rstage">
+      {isEpub && <>
+        <button className="edge left" aria-label="Previous page" onClick={() => turn("prev")}>‹</button>
+        <div className={`stage ${mode} ${flip}`}><div ref={viewer} className="viewer" /></div>
+        <button className="edge right" aria-label="Next page" onClick={() => turn("next")}>›</button>
+      </>}
+      {isPdf && url && <PdfReader url={url} initialPage={Number(cfiRef.current) || 1} onProgress={saveProgress} />}
+      {isImage && urls.length > 0 && <ImageReader urls={urls} initialPage={Number(cfiRef.current) || 1} onProgress={saveProgress} />}
+    </main>
+
+    {isEpub && <footer className="rfoot"><div className="bar"><i style={{ width: `${Math.round(pct * 100)}%` }} /></div><span>{Math.round(pct * 100)}%</span></footer>}
+  </div>;
+}
