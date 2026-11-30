@@ -1,9 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { makeCover } from "@/lib/covers";
 
-type Book = { id: string; title: string; file_path: string; file_type: string };
+type Book = { id: string; title: string; file_path: string; file_type: string; cover_path: string | null };
+type Prog = { book_id: string; percentage: number };
 
 export default function Home() {
   const [email, setEmail] = useState("");
@@ -11,18 +14,33 @@ export default function Home() {
   const [user, setUser] = useState<string | null>(null);
   const [books, setBooks] = useState<Book[]>([]);
   const [title, setTitle] = useState("");
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [covers, setCovers] = useState<Record<string, string>>({});
+  const [prog, setProg] = useState<Prog[]>([]);
   const [message, setMessage] = useState("Sign in or create an account to start your library.");
   const [busy, setBusy] = useState(false);
+  const router = useRouter();
   const supabase = createClient();
 
   async function refresh() {
     const { data: { user } } = await supabase.auth.getUser();
     setUser(user?.email ?? null);
     if (!user) { setBooks([]); return; }
-    const { data, error } = await supabase.from("books").select("id,title,file_path,file_type").order("created_at", { ascending: false });
+    const { data, error } = await supabase.from("books").select("id,title,file_path,file_type,cover_path").order("created_at", { ascending: false });
     if (error) setMessage(error.message);
-    else setBooks((data ?? []) as Book[]);
+    else {
+      const list = (data ?? []) as Book[];
+      setBooks(list);
+      const withCover = list.filter(b => b.cover_path);
+      if (withCover.length) {
+        const { data: us } = await supabase.storage.from("family-books").createSignedUrls(withCover.map(b => b.cover_path as string), 3600);
+        const m: Record<string, string> = {};
+        us?.forEach((u: any, i: number) => { if (u.signedUrl) m[withCover[i].id] = u.signedUrl; });
+        setCovers(m);
+      }
+      const { data: pr } = await supabase.from("reading_progress").select("book_id,percentage").order("updated_at", { ascending: false });
+      setProg((pr ?? []) as Prog[]);
+    }
   }
 
   useEffect(() => { refresh(); }, []);
@@ -41,31 +59,46 @@ export default function Home() {
 
   async function uploadBook(e: React.FormEvent) {
     e.preventDefault();
-    if (!file || !title.trim()) { setMessage("Enter a book title and choose a file."); return; }
+    if (!files.length || !title.trim()) { setMessage("Enter a book title and choose a file."); return; }
+    const isImg = files[0].type.startsWith("image/");
+    if (files.some(f => f.type.startsWith("image/") !== isImg) || (!isImg && files.length > 1)) {
+      setMessage("Choose one PDF or EPUB, or several images to make a picture book."); return;
+    }
     setBusy(true);
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) { setBusy(false); setMessage("Please sign in first."); return; }
-    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const path = `${user.id}/${crypto.randomUUID()}-${safeName}`;
-    const { error: storageError } = await supabase.storage.from("family-books").upload(path, file, { upsert: false });
-    if (storageError) { setBusy(false); setMessage(storageError.message); return; }
+    const sorted = [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    const paths: string[] = [];
+    for (const f of sorted) {
+      const p = `${user.id}/${crypto.randomUUID()}-${f.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+      const { error } = await supabase.storage.from("family-books").upload(p, f, { upsert: false });
+      if (error) { if (paths.length) await supabase.storage.from("family-books").remove(paths); setBusy(false); setMessage(error.message); return; }
+      paths.push(p);
+    }
+    let coverPath: string | null = null;
+    const blob = await makeCover(sorted[0]);
+    if (blob) {
+      const cp = `${user.id}/covers/${crypto.randomUUID()}.jpg`;
+      const { error } = await supabase.storage.from("family-books").upload(cp, blob, { contentType: "image/jpeg" });
+      if (!error) coverPath = cp;
+    }
     const { error: dbError } = await supabase.from("books").insert({
-      title: title.trim(), file_path: path, file_type: file.type || "application/octet-stream", owner_id: user.id
+      title: title.trim(), file_path: paths[0], pages: paths.length > 1 ? paths.slice(1) : null, cover_path: coverPath,
+      file_type: sorted[0].type || "application/octet-stream", owner_id: user.id
     });
     setBusy(false);
     if (dbError) {
-      await supabase.storage.from("family-books").remove([path]);
+      await supabase.storage.from("family-books").remove(coverPath ? [...paths, coverPath] : paths);
       setMessage(dbError.message);
       return;
     }
-    setTitle(""); setFile(null); setMessage("Book uploaded."); await refresh();
+    setTitle(""); setFiles([]); setMessage("Book uploaded."); await refresh();
   }
 
-  async function openBook(book: Book) {
-    const { data, error } = await supabase.storage.from("family-books").createSignedUrl(book.file_path, 300);
-    if (error) setMessage(error.message);
-    else if (data?.signedUrl) window.open(data.signedUrl, "_blank", "noopener,noreferrer");
-  }
+  const pct = (bid: string) => Number(prog.find(p => p.book_id === bid)?.percentage ?? 0);
+  const recent = prog.map(p => books.find(b => b.id === p.book_id)).filter((b): b is Book => !!b && pct(b.id) < 1).slice(0, 3);
+
+  function openBook(book: Book) { router.push(`/read/${book.id}`); }
 
   async function signOut() {
     await supabase.auth.signOut();
@@ -84,16 +117,20 @@ export default function Home() {
     </section> : <>
       <section className="panel userline"><span>Signed in as <b>{user}</b></span><button className="secondary small" onClick={signOut}>Sign out</button></section>
       <section className="panel">
-        <h2>Add a book</h2><p className="muted">Upload a PDF, EPUB, or image file. Files are stored privately in Supabase.</p>
+        <h2>Add a book</h2><p className="muted">Upload a PDF or EPUB, or select several images to combine them into one picture book (pages follow file-name order). Files are stored privately in Supabase.</p>
         <form onSubmit={uploadBook}>
           <label>Book title<input value={title} onChange={e=>setTitle(e.target.value)} placeholder="e.g. The Little Prince" /></label>
-          <label>Choose file<input type="file" accept=".pdf,.epub,image/*" onChange={e=>setFile(e.target.files?.[0] ?? null)} /></label>
+          <label>Choose file<input type="file" multiple accept=".pdf,.epub,image/*" onChange={e=>setFiles(Array.from(e.target.files ?? []))} /></label>
           <button disabled={busy}>{busy ? "Please wait…" : "Upload book"}</button>
         </form>
       </section>
+      {recent.length > 0 && <section className="library"><div className="sectionhead"><h2>Continue reading</h2></div>
+        <div className="continue">{recent.map(b => <button key={b.id} className="cbook" onClick={() => openBook(b)}>
+          <span className="thumb">{covers[b.id] ? <img src={covers[b.id]} alt="" /> : "📖"}</span>
+          <div><b>{b.title}</b><br /><small>{Math.round(pct(b.id) * 100)}% read</small><span className="pbar"><i style={{width:`${Math.round(pct(b.id)*100)}%`}} /></span></div></button>)}</div></section>}
       <section className="library"><div className="sectionhead"><h2>Your books</h2><span>{books.length} books</span></div>
         {books.length === 0 ? <div className="empty">Your shelves are waiting. Upload your first book above.</div> :
-          <div className="books">{books.map(book=><button className="book" key={book.id} onClick={()=>openBook(book)}><span className="cover">📖</span><b>{book.title}</b><small>{book.file_type}</small><span className="open">Open book ↗</span></button>)}</div>}
+          <div className="books">{books.map(book=><button className="book" key={book.id} onClick={()=>openBook(book)}><span className="cover">{covers[book.id] ? <img src={covers[book.id]} alt="" /> : "📖"}</span><b>{book.title}</b><small>{book.file_type}</small><span className="pbar"><i style={{width:`${Math.round(pct(book.id)*100)}%`}} /></span><span className="open">Read now →</span></button>)}</div>}
       </section>
     </>}
     {message && <p className="message" role="status">{message}</p>}
