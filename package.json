@@ -9,8 +9,6 @@
     "lint": "next lint"
   },
   "dependencies": {
-    "pdfjs-dist": "3.11.174",
-    "epubjs": "^0.3.93",
     "@supabase/ssr": "^0.6.1",
     "@supabase/supabase-js": "^2.49.1",
     "next": "^15.2.0",
