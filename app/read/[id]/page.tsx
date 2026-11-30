@@ -31,6 +31,7 @@ export default function ReadPage() {
   const cfiRef = useRef<string | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const userRef = useRef<string | null>(null);
+  const locRef = useRef("1");
 
   const [book, setBook] = useState<Book | null>(null);
   const [url, setUrl] = useState<string | null>(null);
@@ -50,6 +51,8 @@ export default function ReadPage() {
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<Hit[]>([]);
   const [searching, setSearching] = useState(false);
+  const [noting, setNoting] = useState(false);
+  const [noteText, setNoteText] = useState("");
 
   // restore reader preferences
   useEffect(() => {
@@ -91,6 +94,7 @@ export default function ReadPage() {
   }, [id, router, supabase]);
 
   function saveProgress(location: string, percentage: number) {
+    locRef.current = location;
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
       if (!userRef.current) return;
@@ -136,7 +140,7 @@ export default function ReadPage() {
         b.loaded.navigation.then((n: any) => setToc(n.toc.map((t: any) => ({ label: String(t.label).trim(), href: t.href }))));
         await rendition.display(cfiRef.current || undefined);
         setReady(true);
-        notes.forEach(n => rendition.annotations.highlight(n.cfi_range, {}, () => {}, "hl", HL));
+        notes.filter(n => !n.cfi_range.startsWith("page:")).forEach(n => rendition.annotations.highlight(n.cfi_range, {}, () => {}, "hl", HL));
         b.ready.then(() => b.locations.generate(1000)).then(() => {
           if (!cancelled && cfiRef.current) setPct(b.locations.percentageFromCfi(cfiRef.current));
         });
@@ -189,8 +193,8 @@ export default function ReadPage() {
   }
   async function saveSel(withNote: boolean) {
     if (!sel || !userRef.current) return;
-    const note = withNote ? (window.prompt("Your note") ?? "") : "";
-    if (withNote && !note.trim()) return;
+    const note = withNote ? noteText.trim() : "";
+    if (withNote && !note) return;
     const { data, error: e } = await supabase.from("annotations")
       .insert({ book_id: id, user_id: userRef.current, cfi_range: sel.cfi, text: sel.text.slice(0, 500), note })
       .select("id,cfi_range,text,note").single();
@@ -198,7 +202,15 @@ export default function ReadPage() {
       setNotes(n => [...n, data as Note]);
       rendRef.current?.annotations.highlight(sel.cfi, {}, () => {}, "hl", HL);
     }
-    setSel(null);
+    setSel(null); setNoting(false); setNoteText("");
+  }
+  async function savePageNote() {
+    const note = noteText.trim();
+    if (!note || !userRef.current) return;
+    const { data, error: e } = await supabase.from("annotations")
+      .insert({ book_id: id, user_id: userRef.current, cfi_range: `page:${locRef.current}`, text: `Page ${locRef.current}`, note })
+      .select("id,cfi_range,text,note").single();
+    if (!e && data) { setNotes(n => [...n, data as Note]); setNoteText(""); }
   }
   async function removeNote(n: Note) {
     await supabase.from("annotations").delete().eq("id", n.id);
@@ -235,6 +247,8 @@ export default function ReadPage() {
         <button className="secondary small" onClick={() => setPanel(panel === "marks" ? "" : "marks")}>Bookmarks ({marks.length})</button>
         <button className="small" onClick={addBookmark}>+ Bookmark</button>
       </div>}
+      {!isEpub && (isPdf || isImage) && <div className="rtools">
+        <button className="secondary small" onClick={() => setPanel(panel === "notes" ? "" : "notes")}>Notes ({notes.length})</button></div>}
     </header>
 
     {panel && <aside className="rpanel">
@@ -242,8 +256,11 @@ export default function ReadPage() {
       {panel === "marks" && (marks.length ? marks.map(m => <div key={m.id} className="rmark">
         <button className="rlink" onClick={() => go(m.location)}>{m.label}</button>
         <button className="secondary small" onClick={() => removeBookmark(m.id)}>✕</button></div>) : <p className="muted">No bookmarks yet.</p>)}
+      {panel === "notes" && !isEpub && <div className="noteedit" style={{ width: "100%", marginBottom: 10 }}>
+        <textarea value={noteText} onChange={e => setNoteText(e.target.value)} placeholder="Write a note for the current page…" />
+        <button className="small" onClick={savePageNote}>Save note for this page</button></div>}
       {panel === "notes" && (notes.length ? notes.map(n => <div key={n.id} className="note">
-        <button className="rlink" onClick={() => go(n.cfi_range)}>“{n.text.slice(0, 120)}”</button>
+        {n.cfi_range.startsWith("page:") ? <b>{n.text}</b> : <button className="rlink" onClick={() => go(n.cfi_range)}>“{n.text.slice(0, 120)}”</button>}
         {n.note && <p>{n.note}</p>}
         <button className="secondary small" onClick={() => removeNote(n)}>Delete</button></div>) : <p className="muted">Select text in the book to highlight it or add a note.</p>)}
       {panel === "search" && <div className="hits">
@@ -265,9 +282,17 @@ export default function ReadPage() {
     </aside>}
 
     {sel && <div className="selbar">
-      <button className="small" onClick={() => saveSel(false)}>Highlight</button>
-      <button className="small" onClick={() => saveSel(true)}>Add note</button>
-      <button className="secondary small" onClick={() => setSel(null)}>✕</button></div>}
+      {!noting ? <>
+        <button className="small" onClick={() => saveSel(false)}>Highlight</button>
+        <button className="small" onClick={() => setNoting(true)}>Add note</button>
+        <button className="secondary small" onClick={() => setSel(null)}>✕</button></> :
+        <div className="noteedit">
+          <p className="muted">“{sel.text.slice(0, 80)}”</p>
+          <textarea autoFocus value={noteText} onChange={e => setNoteText(e.target.value)} placeholder="Write your note…" />
+          <div className="actions"><button className="small" onClick={() => saveSel(true)}>Save note</button>
+            <button className="secondary small" onClick={() => { setNoting(false); setNoteText(""); }}>Cancel</button></div>
+        </div>}
+    </div>}
     {error && <p className="message">{error}</p>}
 
     <main className="rstage">
