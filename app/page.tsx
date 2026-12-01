@@ -5,9 +5,10 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { makeCover } from "@/lib/covers";
 import PageOrganizer, { PageItem } from "@/components/PageOrganizer";
+import LibraryView, { LFolder, LLayout, LEntry, Vis } from "@/components/LibraryView";
 
 const BUCKET = "family-books";
-type Book = { id: string; title: string; file_path: string; file_type: string; cover_path: string | null; pages: string[] | null };
+type Book = { id: string; title: string; file_path: string; file_type: string; cover_path: string | null; pages: string[] | null; owner_id: string; visibility: Vis; created_at: string };
 type Prog = { book_id: string; percentage: number };
 type NoteRow = { id: string; book_id: string; text: string; note: string; cfi_range: string; created_at: string };
 type Picked = PageItem & { file: File };
@@ -20,6 +21,11 @@ export default function Home() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [user, setUser] = useState<string | null>(null);
+  const [uid, setUid] = useState<string | null>(null);
+  const [view, setView] = useState<"dash" | "library">("dash");
+  const [folders, setFolders] = useState<LFolder[]>([]);
+  const [layout, setLayout] = useState<LLayout>({});
+  const [vis, setVis] = useState<Vis>("personal");
   const [books, setBooks] = useState<Book[]>([]);
   const [covers, setCovers] = useState<Record<string, string>>({});
   const [prog, setProg] = useState<Prog[]>([]);
@@ -37,9 +43,9 @@ export default function Home() {
 
   async function refresh() {
     const { data: { user } } = await supabase.auth.getUser();
-    setUser(user?.email ?? null);
+    setUser(user?.email ?? null); setUid(user?.id ?? null);
     if (!user) { setBooks([]); return; }
-    const { data, error } = await supabase.from("books").select("id,title,file_path,file_type,cover_path,pages").order("created_at", { ascending: false });
+    const { data, error } = await supabase.from("books").select("id,title,file_path,file_type,cover_path,pages,owner_id,visibility,created_at").order("created_at", { ascending: false });
     if (error) { setMessage(error.message); return; }
     const list = (data ?? []) as Book[];
     setBooks(list);
@@ -52,6 +58,12 @@ export default function Home() {
     setCovers(m);
     const { data: pr } = await supabase.from("reading_progress").select("book_id,percentage").order("updated_at", { ascending: false });
     setProg((pr ?? []) as Prog[]);
+    const { data: fo } = await supabase.from("folders").select("id,name").order("created_at");
+    setFolders((fo ?? []) as LFolder[]);
+    const { data: ly } = await supabase.from("book_layout").select("book_id,folder_id,position");
+    const lm: LLayout = {};
+    (ly ?? []).forEach((r: any) => { lm[r.book_id] = { folder_id: r.folder_id, position: r.position }; });
+    setLayout(lm);
   }
   useEffect(() => { refresh(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
 
@@ -67,8 +79,8 @@ export default function Home() {
   async function signOut() { await supabase.auth.signOut(); setDrawer(false); await refresh(); }
 
   const pct = (id: string) => Number(prog.find(p => p.book_id === id)?.percentage ?? 0);
-  const recent = prog.map(p => books.find(b => b.id === p.book_id)).filter((b): b is Book => !!b && pct(b.id) < 1).slice(0, 3);
-  const open = (b: Book) => router.push(`/read/${b.id}`);
+  const recent = prog.map(p => books.find(b => b.id === p.book_id)).filter((b): b is Book => !!b).slice(0, 8);
+  const open = (b: { id: string }) => router.push(`/read/${b.id}`);
   const isImgBook = (b: Book) => b.file_type.startsWith("image/");
 
   // ---- add a book
@@ -79,7 +91,7 @@ export default function Home() {
   }
   function closeModal() {
     picked.forEach(p => p.src && URL.revokeObjectURL(p.src));
-    setPicked([]); setTitle(""); setEdit(null); setEditItems([]); setModal("");
+    setPicked([]); setTitle(""); setVis("personal"); setEdit(null); setEditItems([]); setModal("");
   }
   async function uploadBook(e: React.FormEvent) {
     e.preventDefault();
@@ -108,11 +120,47 @@ export default function Home() {
     }
     const { error: dbError } = await supabase.from("books").insert({
       title: title.trim(), file_path: paths[0], pages: paths.length > 1 ? paths.slice(1) : null, cover_path: coverPath,
-      file_type: files[0].type || "application/octet-stream", owner_id: user.id
+      file_type: files[0].type || "application/octet-stream", owner_id: user.id, visibility: vis
     });
     setBusy(false);
     if (dbError) { await supabase.storage.from(BUCKET).remove(coverPath ? [...paths, coverPath] : paths); setMessage(dbError.message); return; }
     closeModal(); setMessage("Book added to your library."); await refresh();
+  }
+
+  // ---- sharing, folders, order
+  async function setVisibility(b: Book, v: Vis) {
+    const { error } = await supabase.from("books").update({ visibility: v }).eq("id", b.id);
+    if (error) { setMessage(error.message); return; }
+    setBooks(bs => bs.map(x => x.id === b.id ? { ...x, visibility: v } : x));
+    setMessage(v === "public" ? "Anyone with the link can now read this book." : v === "family" ? "Visible to everyone signed in to Little Library." : "Only you can see this book.");
+  }
+  async function shareLink(b: Book) {
+    const url = `${window.location.origin}/read/${b.id}`;
+    try { await navigator.clipboard.writeText(url); setMessage("Link copied. Anyone with it can read this book."); } catch { setMessage(url); }
+  }
+  async function applyLayout(entries: LEntry[]) {
+    if (!uid) return;
+    setLayout(prev => { const n = { ...prev }; entries.forEach(e => { n[e.book_id] = { folder_id: e.folder_id, position: e.position }; }); return n; });
+    const { error } = await supabase.from("book_layout").upsert(entries.map(e => ({ user_id: uid, ...e })), { onConflict: "user_id,book_id" });
+    if (error) { setMessage(error.message); await refresh(); }
+  }
+  async function newFolder(name: string) {
+    if (!uid) return;
+    const { data, error } = await supabase.from("folders").insert({ user_id: uid, name }).select("id,name").single();
+    if (error || !data) { setMessage(error?.message ?? "Could not create folder."); return; }
+    setFolders(f => [...f, data as LFolder]);
+  }
+  async function renameFolder(f: LFolder, name: string) {
+    const { error } = await supabase.from("folders").update({ name }).eq("id", f.id);
+    if (error) { setMessage(error.message); return; }
+    setFolders(fs => fs.map(x => x.id === f.id ? { ...x, name } : x));
+  }
+  async function deleteFolder(f: LFolder) {
+    if (!confirm(`Delete the folder “${f.name}”? The books inside are kept and move back to All books.`)) return;
+    const { error } = await supabase.from("folders").delete().eq("id", f.id);
+    if (error) { setMessage(error.message); return; }
+    setFolders(fs => fs.filter(x => x.id !== f.id));
+    setLayout(l => { const n = { ...l }; Object.keys(n).forEach(k => { if (n[k].folder_id === f.id) n[k] = { ...n[k], folder_id: null }; }); return n; });
   }
 
   // ---- delete
@@ -130,7 +178,7 @@ export default function Home() {
     const paths = [b.file_path, ...(b.pages ?? [])];
     const { data, error } = await supabase.storage.from(BUCKET).createSignedUrls(paths, 3600);
     if (error || !data) { setMessage(error?.message ?? "Could not load pages."); return; }
-    setEdit(b); setEditItems(paths.map((p, i) => ({ id: p, src: data[i].signedUrl ?? "" }))); setDrawer(false); setModal("pages");
+    setEdit(b); setEditItems(paths.map((p, i) => ({ id: p, src: data[i].signedUrl ?? "" }))); setDrawer(false); setView("dash"); setModal("pages");
   }
   async function savePages() {
     if (!edit) return;
@@ -196,39 +244,24 @@ export default function Home() {
     </header>
 
     <main className="home">
-      <section className="hero2">
-        <p className="eyebrow">WELCOME BACK</p>
-        <h1 className="bigh">Your library, ready when you are.</h1>
-        <p className="lead">Open the menu to browse your books, add a new one, or review your notes.</p>
-        <div className="actions"><button onClick={() => setDrawer(true)}>Open my library</button></div>
-      </section>
-      {recent.length > 0 && <section><h2 className="sec">Continue reading</h2>
-        <div className="continue">{recent.map(b => <button key={b.id} className="cbook" onClick={() => open(b)}>
-          <span className="thumb">{covers[b.id] ? <img src={covers[b.id]} alt="" /> : "📖"}</span>
-          <div><b>{b.title}</b><br /><small>{Math.round(pct(b.id) * 100)}% read</small><span className="pbar"><i style={{ width: `${Math.round(pct(b.id) * 100)}%` }} /></span></div></button>)}</div></section>}
-      {books.length === 0 && <div className="empty">Your library is empty. Open the menu and choose <b>Add a book</b> to begin.</div>}
+      <h2 className="sec">Recently opened</h2>
+      {recent.length > 0 ? <div className="continue">{recent.map(b => <button key={b.id} className="cbook" onClick={() => open(b)}>
+        <span className="thumb">{covers[b.id] ? <img src={covers[b.id]} alt="" /> : "📖"}</span>
+        <div><b>{b.title}</b><br /><small>{Math.round(pct(b.id) * 100)}% read</small><span className="pbar"><i style={{ width: `${Math.round(pct(b.id) * 100)}%` }} /></span></div></button>)}</div>
+        : <p className="muted">Books you open will appear here. Use the menu to browse your books.</p>}
     </main>
 
+    {view === "library" && <LibraryView books={books} folders={folders} layout={layout} covers={covers} uid={uid} busy={busy} pct={pct}
+      onClose={() => setView("dash")} onOpen={open} onLayout={applyLayout} onNewFolder={newFolder} onRenameFolder={renameFolder} onDeleteFolder={deleteFolder}
+      onVisibility={(b, v) => setVisibility(books.find(x => x.id === b.id) ?? (b as Book), v)} onDelete={b => deleteBook(books.find(x => x.id === b.id)!)}
+      onPages={b => openPages(books.find(x => x.id === b.id)!)} onShare={b => shareLink(books.find(x => x.id === b.id)!)} />}
     {drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
     <aside className={`drawer ${drawer ? "show" : ""}`} aria-hidden={!drawer}>
       <div className="dhead">{Brand}<button className="secondary small" onClick={() => setDrawer(false)}>✕</button></div>
       <div className="duser"><span className="avatar">{initial}</span><div><small>Signed in as</small><br /><b>{user}</b></div></div>
+      <button className="dact" onClick={() => { setDrawer(false); setView("library"); }}>📚 Books ({books.length})</button>
       <button className="dact" onClick={() => { setDrawer(false); setModal("add"); }}>＋ Add a book</button>
       <button className="dact" onClick={openNotes}>📝 My notes</button>
-      <h3 className="dh">My books ({books.length})</h3>
-      <div className="dlist">
-        {books.length === 0 && <p className="muted">No books yet.</p>}
-        {books.map(b => <div key={b.id} className="mrow">
-          <button className="mmain" onClick={() => open(b)}>
-            <span className="thumb sm">{covers[b.id] ? <img src={covers[b.id]} alt="" /> : "📖"}</span>
-            <span className="mt"><b>{b.title}</b><small>{Math.round(pct(b.id) * 100)}% read</small></span>
-          </button>
-          <div className="macts">
-            {isImgBook(b) && <button className="secondary small" title="Rearrange pages" onClick={() => openPages(b)}>⇅</button>}
-            <button className="secondary small danger" title="Delete book" disabled={busy} onClick={() => deleteBook(b)}>🗑</button>
-          </div>
-        </div>)}
-      </div>
       <button className="secondary dsign" onClick={signOut}>Sign out</button>
     </aside>
 
@@ -238,6 +271,8 @@ export default function Home() {
       {modal === "add" && <form onSubmit={uploadBook}>
         <label>Book title<input value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. The Little Prince" /></label>
         <label>File<input type="file" multiple accept=".pdf,.epub,image/*" onChange={e => chooseFiles(e.target.files)} /></label>
+        <label>Who can view this book<select value={vis} onChange={e => setVis(e.target.value as Vis)}>
+          <option value="personal">Personal — only me</option><option value="family">All with login — everyone signed in</option><option value="public">Public — anyone with the link</option></select></label>
         <p className="muted">Choose one PDF or EPUB, or select several images to combine them into one picture book.</p>
         {picked.length > 0 && picked[0].src && <>
           <p><b>Page order</b> — drag, or use the arrows, to arrange the pages.</p>

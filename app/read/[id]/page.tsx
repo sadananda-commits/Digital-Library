@@ -51,6 +51,7 @@ export default function ReadPage() {
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<Hit[]>([]);
   const [searching, setSearching] = useState(false);
+  const [authed, setAuthed] = useState(false);
   const [noting, setNoting] = useState(false);
   const [noteText, setNoteText] = useState("");
 
@@ -71,10 +72,9 @@ export default function ReadPage() {
   useEffect(() => {
     (async () => {
       const { data: { user } } = await supabase.auth.getUser();
-      if (!user) { router.replace("/"); return; }
-      userRef.current = user.id;
+      userRef.current = user?.id ?? null; setAuthed(!!user);
       const { data: b, error: e } = await supabase.from("books").select("id,title,file_path,file_type,pages").eq("id", id).single();
-      if (e || !b) { setError("Book not found."); return; }
+      if (e || !b) { setError("Book not found, or you do not have access. Try signing in."); return; }
       const { data: prog } = await supabase.from("reading_progress").select("location,percentage").eq("book_id", id).maybeSingle();
       if (prog) { cfiRef.current = prog.location; setPct(Number(prog.percentage) || 0); }
       const { data: bm } = await supabase.from("bookmarks").select("id,location,label").eq("book_id", id).order("created_at");
@@ -131,7 +131,7 @@ export default function ReadPage() {
         });
         rendition.on("selected", (cfiRange: string, contents: any) => {
           const text = contents.window.getSelection()?.toString() ?? "";
-          if (text.trim()) setSel({ cfi: cfiRange, text: text.trim() });
+          if (text.trim() && userRef.current) setSel({ cfi: cfiRange, text: text.trim() });
         });
         rendition.on("keyup", (ev: KeyboardEvent) => {
           if (ev.key === "ArrowRight") turn("next");
@@ -236,20 +236,20 @@ export default function ReadPage() {
   const isImage = !!book && book.file_type.startsWith("image/");
 
   return <div className="reader" style={{ background: t.bg, color: t.fg }}>
-    <header className="rbar">
+    {!(isPdf || isImage) && <header className="rbar">
       <button className="secondary small" onClick={() => router.push("/")}>← Library</button>
       <b className="rtitle">{book?.title ?? "Loading…"}</b>
       {isEpub && <div className="rtools">
         <button className="secondary small" onClick={() => setPanel(panel === "toc" ? "" : "toc")}>Contents</button>
         <button className="secondary small" onClick={() => setPanel(panel === "aa" ? "" : "aa")}>Aa</button>
         <button className="secondary small" onClick={() => setPanel(panel === "search" ? "" : "search")}>Search</button>
-        <button className="secondary small" onClick={() => setPanel(panel === "notes" ? "" : "notes")}>Notes ({notes.length})</button>
-        <button className="secondary small" onClick={() => setPanel(panel === "marks" ? "" : "marks")}>Bookmarks ({marks.length})</button>
-        <button className="small" onClick={addBookmark}>+ Bookmark</button>
+        {authed && <button className="secondary small" onClick={() => setPanel(panel === "notes" ? "" : "notes")}>Notes ({notes.length})</button>}
+        {authed && <button className="secondary small" onClick={() => setPanel(panel === "marks" ? "" : "marks")}>Bookmarks ({marks.length})</button>}
+        {authed && <button className="small" onClick={addBookmark}>+ Bookmark</button>}
       </div>}
       {!isEpub && (isPdf || isImage) && <div className="rtools">
-        <button className="secondary small" onClick={() => setPanel(panel === "notes" ? "" : "notes")}>Notes ({notes.length})</button></div>}
-    </header>
+        {authed && <button className="secondary small" onClick={() => setPanel(panel === "notes" ? "" : "notes")}>Notes ({notes.length})</button>}</div>}
+    </header>}
 
     {panel && <aside className="rpanel">
       {panel === "toc" && (toc.length ? toc.map(i => <button key={i.href} className="rlink" onClick={() => go(i.href)}>{i.label}</button>) : <p className="muted">No chapters found.</p>)}
@@ -301,8 +301,8 @@ export default function ReadPage() {
         <div className={`stage ${mode} ${flip}`}><div ref={viewer} className="viewer" /></div>
         <button className="edge right" aria-label="Next page" onClick={() => turn("next")}>›</button>
       </>}
-      {isPdf && url && <PdfReader url={url} initialPage={Number(cfiRef.current) || 1} onProgress={saveProgress} onSelect={t => setSel({ cfi: `page:${locRef.current}`, text: `Page ${locRef.current} — “${t.slice(0, 300)}”` })} />}
-      {isImage && urls.length > 0 && <ImageReader urls={urls} initialPage={Number(cfiRef.current) || 1} onProgress={saveProgress} />}
+      {isPdf && url && <PdfReader url={url} initialPage={Number(cfiRef.current) || 1} onProgress={saveProgress} onBack={() => router.push("/")} onNotes={authed ? () => setPanel(x => x === "notes" ? "" : "notes") : undefined} onSelect={authed ? (t: string) => setSel({ cfi: `page:${locRef.current}`, text: `Page ${locRef.current} — “${t.slice(0, 300)}”` }) : undefined} />}
+      {isImage && urls.length > 0 && <ImageReader urls={urls} initialPage={Number(cfiRef.current) || 1} onProgress={saveProgress} onBack={() => router.push("/")} onNotes={authed ? () => setPanel(x => x === "notes" ? "" : "notes") : undefined} />}
     </main>
 
     {isEpub && <footer className="rfoot"><div className="bar"><i style={{ width: `${Math.round(pct * 100)}%` }} /></div><span>{Math.round(pct * 100)}%</span></footer>}
