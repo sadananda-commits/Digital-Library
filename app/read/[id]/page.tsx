@@ -5,14 +5,17 @@ import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import PdfReader from "@/components/PdfReader";
 import ImageReader from "@/components/ImageReader";
+import type { BookLink } from "@/components/linkTypes";
 
-type Book = { id: string; title: string; file_path: string; file_type: string; pages: string[] | null };
+type Book = { id: string; title: string; file_path: string; file_type: string; pages: string[] | null; owner_id: string };
 type Theme = "light" | "sepia" | "dark";
 type Mode = "kindle" | "book";
 type TocItem = { label: string; href: string };
 type Mark = { id: string; location: string; label: string };
 type Note = { id: string; cfi_range: string; text: string; note: string };
 type Hit = { cfi: string; excerpt: string };
+type Dlg = { mode: "new" | "edit"; id?: string; location: string; x: number | null; y: number | null; label: string; url: string; err?: string };
+const LN = { stroke: "#2563eb", "stroke-opacity": "0.9" };
 const HL = { fill: "#f5c542", "fill-opacity": "0.4" };
 
 const THEMES: Record<Theme, { bg: string; fg: string }> = {
@@ -43,7 +46,7 @@ export default function ReadPage() {
   const [pct, setPct] = useState(0);
   const [toc, setToc] = useState<TocItem[]>([]);
   const [marks, setMarks] = useState<Mark[]>([]);
-  const [panel, setPanel] = useState<"" | "toc" | "marks" | "aa" | "notes" | "search">("");
+  const [panel, setPanel] = useState<"" | "toc" | "marks" | "aa" | "notes" | "search" | "links">("");
   const [flip, setFlip] = useState("");
   const [urls, setUrls] = useState<string[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
@@ -52,6 +55,10 @@ export default function ReadPage() {
   const [hits, setHits] = useState<Hit[]>([]);
   const [searching, setSearching] = useState(false);
   const [authed, setAuthed] = useState(false);
+  const [links, setLinks] = useState<BookLink[]>([]);
+  const [isOwner, setIsOwner] = useState(false);
+  const [placing, setPlacing] = useState(false);
+  const [dlg, setDlg] = useState<Dlg | null>(null);
   const [noting, setNoting] = useState(false);
   const [noteText, setNoteText] = useState("");
 
@@ -73,7 +80,7 @@ export default function ReadPage() {
     (async () => {
       const { data: { user } } = await supabase.auth.getUser();
       userRef.current = user?.id ?? null; setAuthed(!!user);
-      const { data: b, error: e } = await supabase.from("books").select("id,title,file_path,file_type,pages").eq("id", id).single();
+      const { data: b, error: e } = await supabase.from("books").select("id,title,file_path,file_type,pages,owner_id").eq("id", id).single();
       if (e || !b) { setError("Book not found, or you do not have access. Try signing in."); return; }
       const { data: prog } = await supabase.from("reading_progress").select("location,percentage").eq("book_id", id).maybeSingle();
       if (prog) { cfiRef.current = prog.location; setPct(Number(prog.percentage) || 0); }
@@ -81,6 +88,9 @@ export default function ReadPage() {
       setMarks((bm ?? []) as Mark[]);
       const { data: an } = await supabase.from("annotations").select("id,cfi_range,text,note").eq("book_id", id).order("created_at");
       setNotes((an ?? []) as Note[]);
+      setIsOwner(!!user && b.owner_id === user.id);
+      const { data: lk } = await supabase.from("book_links").select("id,location,x,y,label,url").eq("book_id", id).order("created_at");
+      setLinks(((lk ?? []) as BookLink[]).map(l => ({ ...l, x: l.x === null ? null : Number(l.x), y: l.y === null ? null : Number(l.y) })));
       if (b.file_type.startsWith("image/")) {
         const { data: us, error: ue } = await supabase.storage.from("family-books").createSignedUrls([b.file_path, ...(b.pages ?? [])], 3600);
         if (ue || !us) { setError(ue?.message ?? "Could not open pages."); return; }
@@ -141,6 +151,7 @@ export default function ReadPage() {
         await rendition.display(cfiRef.current || undefined);
         setReady(true);
         notes.filter(n => !n.cfi_range.startsWith("page:")).forEach(n => rendition.annotations.highlight(n.cfi_range, {}, () => {}, "hl", HL));
+        links.filter(l => l.x === null && !l.location.startsWith("page:")).forEach(l => rendition.annotations.underline(l.location, {}, () => openUrl(l.url), "ln", LN));
         b.ready.then(() => b.locations.generate(1000)).then(() => {
           if (!cancelled && cfiRef.current) setPct(b.locations.percentageFromCfi(cfiRef.current));
         });
@@ -156,7 +167,14 @@ export default function ReadPage() {
   useEffect(() => {
     const r = rendRef.current;
     if (!r || !ready) return;
-    const t = THEMES[theme];
+    const linkProps = {
+    links, placing,
+    onPlace: (pg: number, x: number, y: number) => { setPlacing(false); setDlg({ mode: "new", location: `page:${pg}`, x, y, label: "Take the quiz", url: "" }); },
+    onLinkClick: (l: BookLink) => openUrl(l.url),
+    onPlaceLink: isOwner ? () => setPlacing(p => !p) : undefined,
+    onLinks: links.length > 0 || isOwner ? () => setPanel(x => x === "links" ? "" : "links") : undefined
+  };
+  const t = THEMES[theme];
     r.themes.override("color", t.fg);
     r.themes.override("background", t.bg);
     r.themes.override("line-height", "1.7");
@@ -229,8 +247,42 @@ export default function ReadPage() {
       }).catch(() => {})));
     setHits(out.slice(0, 50)); setSearching(false);
   }
+  function openUrl(u: string) { window.open(u, "_blank", "noopener,noreferrer"); }
+  async function saveDlg() {
+    if (!dlg || !userRef.current) return;
+    let u = dlg.url.trim();
+    if (u && !/^https?:\/\//i.test(u)) u = "https://" + u;
+    try { new URL(u); } catch { setDlg({ ...dlg, err: "Enter a valid web address, e.g. https://…" }); return; }
+    const label = dlg.label.trim() || "Open link";
+    if (dlg.id) {
+      const { error: e } = await supabase.from("book_links").update({ label, url: u }).eq("id", dlg.id);
+      if (e) { setDlg({ ...dlg, err: e.message }); return; }
+      setLinks(ls => ls.map(l => l.id === dlg.id ? { ...l, label, url: u } : l));
+    } else {
+      const { data, error: e } = await supabase.from("book_links")
+        .insert({ book_id: id, user_id: userRef.current, location: dlg.location, x: dlg.x, y: dlg.y, label, url: u })
+        .select("id,location,x,y,label,url").single();
+      if (e || !data) { setDlg({ ...dlg, err: e?.message ?? "Could not save the link." }); return; }
+      setLinks(ls => [...ls, { ...(data as BookLink), x: dlg.x, y: dlg.y }]);
+      if (dlg.x === null) rendRef.current?.annotations.underline(dlg.location, {}, () => openUrl(u), "ln", LN);
+    }
+    setDlg(null);
+  }
+  async function removeLink(l: BookLink) {
+    if (!confirm("Remove this link?")) return;
+    await supabase.from("book_links").delete().eq("id", l.id);
+    if (l.x === null) { try { rendRef.current?.annotations.remove(l.location, "underline"); } catch {} }
+    setLinks(ls => ls.filter(x => x.id !== l.id));
+  }
   function go(target: string) { rendRef.current?.display(target); setPanel(""); }
 
+  const linkProps = {
+    links, placing,
+    onPlace: (pg: number, x: number, y: number) => { setPlacing(false); setDlg({ mode: "new", location: `page:${pg}`, x, y, label: "Take the quiz", url: "" }); },
+    onLinkClick: (l: BookLink) => openUrl(l.url),
+    onPlaceLink: isOwner ? () => setPlacing(p => !p) : undefined,
+    onLinks: links.length > 0 || isOwner ? () => setPanel(x => x === "links" ? "" : "links") : undefined
+  };
   const t = THEMES[theme];
   const isPdf = !!book && (book.file_type === "application/pdf" || book.file_path.toLowerCase().endsWith(".pdf"));
   const isImage = !!book && book.file_type.startsWith("image/");
@@ -242,6 +294,7 @@ export default function ReadPage() {
       {isEpub && <div className="rtools">
         <button className="secondary small" onClick={() => setPanel(panel === "toc" ? "" : "toc")}>Contents</button>
         <button className="secondary small" onClick={() => setPanel(panel === "aa" ? "" : "aa")}>Aa</button>
+        {links.length > 0 && <button className="secondary small" onClick={() => setPanel(panel === "links" ? "" : "links")}>Links ({links.length})</button>}
         <button className="secondary small" onClick={() => setPanel(panel === "search" ? "" : "search")}>Search</button>
         {authed && <button className="secondary small" onClick={() => setPanel(panel === "notes" ? "" : "notes")}>Notes ({notes.length})</button>}
         {authed && <button className="secondary small" onClick={() => setPanel(panel === "marks" ? "" : "marks")}>Bookmarks ({marks.length})</button>}
@@ -269,6 +322,10 @@ export default function ReadPage() {
         {hits.map(h => <button key={h.cfi} className="rlink" onClick={() => go(h.cfi)}>{h.excerpt.trim()}</button>)}
         {!searching && !hits.length && query && <p className="muted">Press Go to search.</p>}
       </div>}
+      {panel === "links" && (links.length ? links.map(l => <div key={l.id} className="rmark">
+        <button className="rlink" onClick={() => openUrl(l.url)}>🔗 {l.label}{l.location.startsWith("page:") ? ` · Page ${l.location.slice(5)}` : ""}</button>
+        {isOwner && <><button className="secondary small" onClick={() => setDlg({ mode: "edit", id: l.id, location: l.location, x: l.x, y: l.y, label: l.label, url: l.url })}>✎</button>
+          <button className="secondary small" onClick={() => removeLink(l)}>🗑</button></>}</div>) : <p className="muted">No links in this book yet.</p>)}
       {panel === "aa" && <div>
         <p><b>Text size</b></p>
         <div className="actions"><button className="secondary small" onClick={() => setFont(f => Math.max(70, f - 10))}>A−</button>
@@ -285,6 +342,7 @@ export default function ReadPage() {
       {!noting ? <>
         {isEpub && <button className="small" onClick={() => saveSel(false)}>Highlight</button>}
         <button className="small" onClick={() => setNoting(true)}>Add note</button>
+        {isOwner && isEpub && <button className="small" onClick={() => { setDlg({ mode: "new", location: sel.cfi, x: null, y: null, label: sel.text.slice(0, 40), url: "" }); setSel(null); }}>🔗 Add link</button>}
         <button className="secondary small" onClick={() => setSel(null)}>✕</button></> :
         <div className="noteedit">
           <p className="muted">{sel.cfi.startsWith("page:") ? sel.text.slice(0, 90) : `“${sel.text.slice(0, 80)}”`}</p>
@@ -293,6 +351,15 @@ export default function ReadPage() {
             <button className="secondary small" onClick={() => { setNoting(false); setNoteText(""); }}>Cancel</button></div>
         </div>}
     </div>}
+    {placing && <div className="placebar">Tap the page where the link should go <button className="secondary small" onClick={() => setPlacing(false)}>Cancel</button></div>}
+    {dlg && <div className="scrim modalscrim" style={{ zIndex: 60 }}><div className="modal" style={{ maxWidth: 440 }}>
+      <h3>{dlg.mode === "edit" ? "Edit link" : "Add a link"}</h3>
+      {dlg.x !== null && <p className="muted">Placed on page {dlg.location.slice(5)}</p>}
+      <label>Button text<input value={dlg.label} onChange={e => setDlg({ ...dlg, label: e.target.value, err: "" })} placeholder="Take the quiz" /></label>
+      <label>Web address<input value={dlg.url} onChange={e => setDlg({ ...dlg, url: e.target.value, err: "" })} placeholder="https://bhaktivedanta.vercel.app/quiz?…" /></label>
+      {dlg.err && <p className="message">{dlg.err}</p>}
+      <div className="actions"><button onClick={saveDlg}>Save link</button><button className="secondary" onClick={() => setDlg(null)}>Cancel</button></div>
+    </div></div>}
     {error && <p className="message">{error}</p>}
 
     <main className="rstage">
@@ -301,8 +368,8 @@ export default function ReadPage() {
         <div className={`stage ${mode} ${flip}`}><div ref={viewer} className="viewer" /></div>
         <button className="edge right" aria-label="Next page" onClick={() => turn("next")}>›</button>
       </>}
-      {isPdf && url && <PdfReader url={url} initialPage={Number(cfiRef.current) || 1} onProgress={saveProgress} onBack={() => router.push("/")} onNotes={authed ? () => setPanel(x => x === "notes" ? "" : "notes") : undefined} onSelect={authed ? (t: string) => setSel({ cfi: `page:${locRef.current}`, text: `Page ${locRef.current} — “${t.slice(0, 300)}”` }) : undefined} />}
-      {isImage && urls.length > 0 && <ImageReader urls={urls} initialPage={Number(cfiRef.current) || 1} onProgress={saveProgress} onBack={() => router.push("/")} onNotes={authed ? () => setPanel(x => x === "notes" ? "" : "notes") : undefined} />}
+      {isPdf && url && <PdfReader url={url} initialPage={Number(cfiRef.current) || 1} onProgress={saveProgress} onBack={() => router.push("/")} {...linkProps} onNotes={authed ? () => setPanel(x => x === "notes" ? "" : "notes") : undefined} onSelect={authed ? (t: string) => setSel({ cfi: `page:${locRef.current}`, text: `Page ${locRef.current} — “${t.slice(0, 300)}”` }) : undefined} />}
+      {isImage && urls.length > 0 && <ImageReader urls={urls} initialPage={Number(cfiRef.current) || 1} onProgress={saveProgress} onBack={() => router.push("/")} {...linkProps} onNotes={authed ? () => setPanel(x => x === "notes" ? "" : "notes") : undefined} />}
     </main>
 
     {isEpub && <footer className="rfoot"><div className="bar"><i style={{ width: `${Math.round(pct * 100)}%` }} /></div><span>{Math.round(pct * 100)}%</span></footer>}

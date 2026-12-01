@@ -1,11 +1,12 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import ReaderControls from "./ReaderControls";
+import type { LinkProps } from "./linkTypes";
 
-export default function PdfReader({ url, initialPage, onProgress, onSelect, onBack, onNotes }: {
+export default function PdfReader({ url, initialPage, onProgress, onSelect, onBack, onNotes, links = [], placing = false, onPlace, onLinkClick, onPlaceLink, onLinks }: {
   url: string; initialPage: number; onProgress: (loc: string, pct: number) => void;
   onSelect?: (text: string) => void; onBack: () => void; onNotes?: () => void;
-}) {
+} & LinkProps) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
@@ -90,7 +91,7 @@ export default function PdfReader({ url, initialPage, onProgress, onSelect, onBa
 
   return <div className="pdfwrap">
     {err ? <p className="message">{err}</p> :
-      <div ref={box} className={`pdfbox ${fit}`}
+      <div ref={box} className={`pdfbox ${fit} ${placing ? "placing" : ""}`}
         onMouseUp={() => readSel(50)}
         onTouchStart={e => { touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }}
         onTouchEnd={e => {
@@ -100,10 +101,14 @@ export default function PdfReader({ url, initialPage, onProgress, onSelect, onBa
           const dx = e.changedTouches[0].clientX - s.x, dy = e.changedTouches[0].clientY - s.y;
           if (Math.abs(dx) > 60 && Math.abs(dy) < 60) dx < 0 ? next() : prev();
         }}>
-        <div className="pdfpage"><canvas ref={canvas} /><div ref={textRef} className="textLayer" style={{ opacity: 1 }} /></div>
+        <div className="pdfpage" onClick={e => { if (!placing || !onPlace) return; const r = e.currentTarget.getBoundingClientRect(); onPlace(page, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); }}>
+          <canvas ref={canvas} /><div ref={textRef} className="textLayer" style={{ opacity: 1 }} />
+          {links.filter(l => l.x !== null && l.location === `page:${page}`).map(l => <button key={l.id} className="pin"
+          style={{ left: `${Number(l.x) * 100}%`, top: `${Number(l.y) * 100}%` }}
+          onClick={e => { e.stopPropagation(); onLinkClick?.(l); }}>🔗 {l.label}</button>)}</div>
       </div>}
     <ReaderControls onBack={onBack} onPrev={prev} onNext={next} canPrev={page > 1} canNext={page < total}
-      label={total ? `${page} / ${total}` : "…"} onNotes={onNotes}
+      label={total ? `${page} / ${total}` : "…"} onNotes={onNotes} onPlaceLink={onPlaceLink} onLinks={onLinks} placing={placing}
       onFit={() => setFit(f => f === "page" ? "width" : "page")} fitLabel={fit === "page" ? "Fit to width" : "Fit whole page"} />
   </div>;
 }
