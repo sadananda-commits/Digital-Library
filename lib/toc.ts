@@ -1,6 +1,6 @@
 export type TocEntry = { title: string; page: number; printed: number | null; found?: boolean };
 export type ScanStep = { step: 1 | 2 | 3; message: string; names?: string[]; done?: number; total?: number };
-export type ScanResult = { entries: TocEntry[]; offset: number; source: "outline" | "text" | "ocr" | "none" };
+export type ScanResult = { entries: TocEntry[]; offset: number; source: "outline" | "text" | "ocr" | "headings" | "none" };
 
 // ---------------------------------------------------------------- helpers
 const KWS = "chapter|lesson|unit|module|topic|part|lektion|kapitel|tema|emne";
@@ -80,7 +80,7 @@ function findContents(pages: string[][]): { entries: Parsed[]; last: number } | 
   const per = pages.map(parseLines);
   const heads = pages.map(ls => ls.some(l => isHead(l)));
   let start = heads.findIndex((h, i) => h && per[i].length >= 2);
-  if (start < 0) start = per.findIndex(e => e.length >= 4);
+  if (start < 0) start = per.findIndex(e => e.length >= 4 && e.filter(x => x.printed !== null).length >= e.length * 0.7);  // numbered exercises have no page numbers
   if (start < 0) { const h = heads.findIndex(Boolean); if (h >= 0 && per[h].length >= 1 && (per[h + 1]?.length ?? 0) >= 1) start = h; }
   if (start < 0) return null;
   let all: Parsed[] = [], last = start;
@@ -98,34 +98,57 @@ function findContents(pages: string[][]): { entries: Parsed[]; last: number } | 
 }
 
 // ---------------------------------------------------------------- page sources
-type Src = { ocr: boolean; lines: (n: number) => Promise<string[]>; fetched: () => number; close?: () => Promise<void> };
+type Line = { text: string; x: number; y: number; h: number; bold: number; cells: number };
+type RichPage = { lines: Line[]; pageH: number };
+type Src = { ocr: boolean; lines: (n: number) => Promise<string[]>; rich?: (n: number) => Promise<RichPage>; fetched: () => number; close?: () => Promise<void> };
 
-async function pdfLines(page: any): Promise<string[]> {
+async function pdfRich(page: any, withFonts: boolean): Promise<RichPage> {
+  if (withFonts) { try { await page.getOperatorList(); } catch {} }   // loads the fonts so bold can be recognised
   const tc = await page.getTextContent();
-  const items = (tc.items as any[]).filter(i => i.str && i.str.trim())
-    .map(i => ({ s: i.str as string, x: i.transform[4] as number, y: i.transform[5] as number, h: Math.abs(i.height || i.transform[3] || 10) as number, w: (i.width || 0) as number }));
+  const boldCache: Record<string, boolean> = {};
+  const isBold = (f: string) => {
+    if (!(f in boldCache)) { let b = false; try { const o = page.commonObjs.get(f); b = !!o && /bold|black|heavy|demi/i.test(o.name || ""); } catch {} boldCache[f] = b; }
+    return boldCache[f];
+  };
+  const seen = new Set<string>();
+  const items: { s: string; x: number; y: number; h: number; w: number; bold: boolean }[] = [];
+  for (const i of tc.items as any[]) {
+    if (!i.str || !i.str.trim()) continue;
+    const k = `${i.str}|${Math.round(i.transform[4])}|${Math.round(i.transform[5])}`;
+    if (seen.has(k)) continue;                                        // some PDFs draw the same text twice
+    seen.add(k);
+    items.push({ s: i.str, x: i.transform[4], y: i.transform[5], h: Math.abs(i.height || i.transform[3] || 10), w: i.width || 0, bold: withFonts && isBold(i.fontName) });
+  }
   items.sort((a, b) => b.y - a.y || a.x - b.x);
   const rows: { y: number; h: number; items: typeof items }[] = [];
   for (const it of items) {
-    const row = rows.find(r => Math.abs(r.y - it.y) <= Math.max(2.5, Math.min(r.h, it.h) * 0.45));
+    const row = rows.find(r => Math.abs(r.y - it.y) <= Math.max(2.5, Math.min(4.5, Math.min(r.h, it.h) * 0.45)));
     if (row) row.items.push(it); else rows.push({ y: it.y, h: it.h, items: [it] });
   }
-  return rows.sort((a, b) => b.y - a.y).map(r => {
+  const lines = rows.sort((a, b) => b.y - a.y).map(r => {
     const its = r.items.sort((a, b) => a.x - b.x);
-    let out = "", endX = -1e9;
+    let text = "", endX = -1e9, cells = 0, boldChars = 0, chars = 0, h = 0;
     for (const it of its) {
       const gap = it.x - endX;
-      if (out && gap > it.h * 0.15) out += " ";
-      out += it.s;
-      endX = it.x + it.w;
+      if (text && gap > it.h * 0.15) text += " ";
+      if (text && gap > it.h * 2.2) cells++;                          // a wide gap means a table column
+      text += it.s; endX = it.x + it.w;
+      const c = it.s.replace(/\s/g, "").length; chars += c; if (it.bold) boldChars += c;
+      h = Math.max(h, it.h);
     }
-    return out;
+    return { text, x: its[0].x, y: r.y, h, bold: chars ? boldChars / chars : 0, cells } as Line;
   });
+  const v = page.view;
+  return { lines, pageH: v ? v[3] - v[1] : 842 };
 }
 
 function textSource(doc: any): Src {
-  const cache = new Map<number, string[]>();
-  return { ocr: false, fetched: () => cache.size, lines: async n => { if (!cache.has(n)) cache.set(n, await pdfLines(await doc.getPage(n))); return cache.get(n)!; } };
+  const plain = new Map<number, RichPage>(), full = new Map<number, RichPage>();
+  return {
+    ocr: false, fetched: () => plain.size,
+    lines: async n => { if (!plain.has(n)) plain.set(n, await pdfRich(await doc.getPage(n), false)); return plain.get(n)!.lines.map(l => l.text); },
+    rich: async n => { if (!full.has(n)) full.set(n, await pdfRich(await doc.getPage(n), true)); return full.get(n)!; }
+  };
 }
 
 async function ocrSource(getImage: (n: number) => Promise<Blob | HTMLCanvasElement>): Promise<Src> {
@@ -215,6 +238,69 @@ async function runScan(src: Src, total: number, onStep: (s: ScanStep) => void): 
   return { entries, offset, source: src.ocr ? "ocr" : "text" };
 }
 
+// ---------------------------------------------------------------- no Contents page: use the headings in the book itself
+const NOT_HEADING = /^(let us (do|think|explore|try|play|discuss)|think and (write|discuss)|note for teachers|hint|remember|do you know|activity|exercise|figure it out|answers?|reprint|page)\b/i;
+
+async function headingsScan(src: Src, total: number, onStep: (s: ScanStep) => void): Promise<ScanResult> {
+  const none: ScanResult = { entries: [], offset: 0, source: "none" };
+  if (!src.rich) return none;
+  const pages: RichPage[] = [];
+  for (let n = 1; n <= total; n++) {
+    if (n === 1 || n % 4 === 0) onStep({ step: 1, message: `No Contents page found — reading page ${n} of ${total} for chapter titles and headings…` });
+    pages.push(await src.rich(n));
+  }
+  // the usual text size of the book
+  const weight = new Map<number, number>();
+  pages.forEach(p => p.lines.forEach(l => weight.set(Math.round(l.h), (weight.get(Math.round(l.h)) ?? 0) + l.text.length)));
+  let bodyH = 12, best = 0;
+  weight.forEach((w, h) => { if (w > best) { best = w; bodyH = h; } });
+  const hasBold = pages.some(p => p.lines.some(l => l.bold > 0.9 && l.text.length > 12));
+
+  const found: { page: number; y: number; title: string; chapter: boolean }[] = [];
+  pages.forEach((pg, idx) => {
+    const n = idx + 1, L = pg.lines;
+    // 1) a chapter opening page: the word Chapter, a big number and a big title
+    const lab = L.find(l => /^chapter(\s*\d{1,3})?$/i.test(l.text.trim()));
+    if (lab) {
+      let no = (lab.text.match(/\d+/) || [null])[0] as string | null;
+      if (!no) {
+        const num = L.filter(l => /^\d{1,3}$/.test(l.text.trim()) && l.h >= bodyH * 1.5).sort((a, b) => Math.abs(a.y - lab.y) - Math.abs(b.y - lab.y))[0];
+        if (num && Math.abs(num.y - lab.y) < 90) no = num.text.trim();
+      }
+      const big = L.filter(l => l.h >= bodyH * 1.6 && LET.test(l.text) && !/^chapter/i.test(l.text.trim())).sort((a, b) => b.y - a.y);
+      const parts: string[] = []; let lastY = 0;
+      for (const l of big) { if (parts.length && lastY - l.y > l.h * 1.8) break; parts.push(l.text.trim()); lastY = l.y; }
+      const name = clean(parts.join(" "));
+      if ((name.match(LET_G) || []).length >= 3) found.push({ page: n, y: 1e6, title: no ? `Chapter ${no} — ${name}` : name, chapter: true });
+    }
+    // 2) section headings: bold (or larger) lines standing alone
+    const cand: Line[] = [];
+    for (const l of L) {
+      const t = clean(l.text);
+      if (l.cells > 0 || t.length < 3 || t.length > 90 || t.split(" ").length > 12) continue;
+      if (/^[(\d]/.test(t) || /[=+]/.test(t) || /[.,;:?]$/.test(t) || NOT_HEADING.test(t) || /^chapter/i.test(t)) continue;
+      if ((t.match(LET_G) || []).length < t.length * 0.5) continue;
+      const styled = hasBold ? l.bold > 0.9 && l.h >= bodyH * 0.95 : l.h >= bodyH * 1.2;
+      if (styled && l.h < bodyH * 1.6 && l.y > 60 && l.y < pg.pageH - 40) cand.push(l);
+    }
+    for (let i = 0; i < cand.length; i++) {            // join a heading that wraps onto two lines
+      let t = clean(cand[i].text), y = cand[i].y;
+      while (i + 1 < cand.length && y - cand[i + 1].y <= cand[i].h * 1.7) { t += " " + clean(cand[i + 1].text); y = cand[i + 1].y; i++; }
+      found.push({ page: n, y: cand[i].y, title: t, chapter: false });
+    }
+  });
+  const seen = new Set<string>();
+  const uniq = found.filter(f => { const k = norm(f.title.replace(/^chapter \d+ — /i, "")); if (seen.has(k)) return false; seen.add(k); return true; });
+  const hasChapter = uniq.some(f => f.chapter);
+  if (!hasChapter && uniq.length < 2) return none;
+  uniq.sort((a, b) => a.page - b.page || b.y - a.y);
+  const entries: TocEntry[] = uniq.slice(0, 80).map(f => ({ title: f.chapter || !hasChapter ? f.title : "– " + f.title, page: f.page, printed: null, found: true }));
+  onStep({ step: 1, message: `Step 1 of 3 — found ${entries.length} chapter and section titles in the book`, names: entries.map(e => e.title) });
+  onStep({ step: 2, message: "Step 2 of 3 — each title's page comes straight from the PDF (page 7 = the 7th page of the file)" });
+  onStep({ step: 3, message: "Step 3 of 3 — listing PDF page numbers against the titles" });
+  return { entries, offset: 0, source: "headings" };
+}
+
 // ---------------------------------------------------------------- public API
 async function outlineEntries(doc: any): Promise<TocEntry[]> {
   const entries: TocEntry[] = [];
@@ -252,7 +338,8 @@ export async function scanPdf(doc: any, onStep: (s: ScanStep) => void = () => {}
       onStep({ step: 3, message: "Step 3 of 3 — listing PDF page numbers against the chapter names" });
       return { entries: outline, offset: 0, source: "outline" };
     }
-    return r;
+    const heads = await headingsScan(text, total, onStep);     // no Contents page: use the headings themselves
+    return heads.entries.length ? heads : r;
   }
   // scanned PDF: draw pages and read them with OCR
   onStep({ step: 1, message: "This PDF has no text, so each page is read with text recognition (the first time takes a minute)…" });
