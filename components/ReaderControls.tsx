@@ -1,12 +1,11 @@
 "use client";
 
-export default function ReaderControls({ onBack, onPrev, onNext, canPrev, canNext, label, onNotes, onFit, fitLabel, onPlaceLink, onLinks, placing }: {
-  onBack: () => void; onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean;
+export default function ReaderControls({ onPrev, onNext, canPrev, canNext, label, onNotes, onFit, fitLabel, onPlaceLink, onLinks, placing }: {
+  onBack?: () => void; onPrev: () => void; onNext: () => void; canPrev: boolean; canNext: boolean;
   label: string; onNotes?: () => void; onFit?: () => void; fitLabel?: string; onPlaceLink?: () => void; onLinks?: () => void; placing?: boolean;
 }) {
   return <>
     <div className="rc rc-left">
-      <button aria-label="Back to library" title="Back to library" onClick={onBack}>☰</button>
       <button aria-label="Previous page" title="Previous page" disabled={!canPrev} onClick={onPrev}>‹</button>
     </div>
     <div className="rc rc-right"><button aria-label="Next page" title="Next page" disabled={!canNext} onClick={onNext}>›</button></div>

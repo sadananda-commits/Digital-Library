@@ -9,13 +9,14 @@
     "lint": "next lint"
   },
   "dependencies": {
-    "pdfjs-dist": "3.11.174",
-    "epubjs": "^0.3.93",
     "@supabase/ssr": "^0.6.1",
     "@supabase/supabase-js": "^2.49.1",
+    "epubjs": "^0.3.93",
     "next": "^15.2.0",
+    "pdfjs-dist": "3.11.174",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "tesseract.js": "^5.1.1"
   },
   "devDependencies": {
     "@types/node": "^22.13.4",

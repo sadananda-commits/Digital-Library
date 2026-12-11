@@ -6,8 +6,11 @@ import { createClient } from "@/lib/supabase/client";
 import PdfReader from "@/components/PdfReader";
 import ImageReader from "@/components/ImageReader";
 import type { BookLink } from "@/components/linkTypes";
+import TocDropdown, { TocItem as DropItem } from "@/components/TocDropdown";
+import { scanImages, type ScanResult } from "@/lib/toc";
 
 type Book = { id: string; title: string; file_path: string; file_type: string; pages: string[] | null; owner_id: string };
+type TocRow = { id: string; title: string; page: number; printed: number | null };
 type Theme = "light" | "sepia" | "dark";
 type Mode = "kindle" | "book";
 type TocItem = { label: string; href: string };
@@ -55,6 +58,13 @@ export default function ReadPage() {
   const [hits, setHits] = useState<Hit[]>([]);
   const [searching, setSearching] = useState(false);
   const [authed, setAuthed] = useState(false);
+  const [bookToc, setBookToc] = useState<TocRow[]>([]);
+  const [pageOffset, setPageOffset] = useState(0);
+  const [scanReq, setScanReq] = useState(0);
+  const [scanMsg, setScanMsg] = useState("");
+  const [jump, setJump] = useState<{ page: number } | null>(null);
+  const [tocEdit, setTocEdit] = useState<{ rows: { title: string; page: string }[]; offset: string } | null>(null);
+  const scannedRef = useRef(false);
   const [links, setLinks] = useState<BookLink[]>([]);
   const [isOwner, setIsOwner] = useState(false);
   const [placing, setPlacing] = useState(false);
@@ -80,7 +90,9 @@ export default function ReadPage() {
     (async () => {
       const { data: { user } } = await supabase.auth.getUser();
       userRef.current = user?.id ?? null; setAuthed(!!user);
-      const { data: b, error: e } = await supabase.from("books").select("id,title,file_path,file_type,pages,owner_id").eq("id", id).single();
+      let b: any, e: any;
+      ({ data: b, error: e } = await supabase.from("books").select("id,title,file_path,file_type,pages,owner_id,page_offset,toc_scanned_at").eq("id", id).single());
+      if (e) ({ data: b, error: e } = await supabase.from("books").select("id,title,file_path,file_type,pages,owner_id").eq("id", id).single());
       if (e || !b) { setError("Book not found, or you do not have access. Try signing in."); return; }
       const { data: prog } = await supabase.from("reading_progress").select("location,percentage").eq("book_id", id).maybeSingle();
       if (prog) { cfiRef.current = prog.location; setPct(Number(prog.percentage) || 0); }
@@ -89,6 +101,10 @@ export default function ReadPage() {
       const { data: an } = await supabase.from("annotations").select("id,cfi_range,text,note").eq("book_id", id).order("created_at");
       setNotes((an ?? []) as Note[]);
       setIsOwner(!!user && b.owner_id === user.id);
+      scannedRef.current = !b.toc_scanned_at && b.toc_scanned_at !== undefined ? false : true;
+      setPageOffset(Number(b.page_offset) || 0);
+      const { data: tc } = await supabase.from("book_toc").select("id,title,page,printed").eq("book_id", id).order("position");
+      setBookToc((tc ?? []) as TocRow[]);
       const { data: lk } = await supabase.from("book_links").select("id,location,x,y,label,url").eq("book_id", id).order("created_at");
       setLinks(((lk ?? []) as BookLink[]).map(l => ({ ...l, x: l.x === null ? null : Number(l.x), y: l.y === null ? null : Number(l.y) })));
       if (b.file_type.startsWith("image/")) {
@@ -167,14 +183,7 @@ export default function ReadPage() {
   useEffect(() => {
     const r = rendRef.current;
     if (!r || !ready) return;
-    const linkProps = {
-    links, placing,
-    onPlace: (pg: number, x: number, y: number) => { setPlacing(false); setDlg({ mode: "new", location: `page:${pg}`, x, y, label: "Take the quiz", url: "" }); },
-    onLinkClick: (l: BookLink) => openUrl(l.url),
-    onPlaceLink: isOwner ? () => setPlacing(p => !p) : undefined,
-    onLinks: links.length > 0 || isOwner ? () => setPanel(x => x === "links" ? "" : "links") : undefined
-  };
-  const t = THEMES[theme];
+      const t = THEMES[theme];
     r.themes.override("color", t.fg);
     r.themes.override("background", t.bg);
     r.themes.override("line-height", "1.7");
@@ -247,6 +256,40 @@ export default function ReadPage() {
       }).catch(() => {})));
     setHits(out.slice(0, 50)); setSearching(false);
   }
+  function flashScan(m: string) { setScanMsg(m); setTimeout(() => setScanMsg(""), 7000); }
+  async function applyScan(res: ScanResult) {
+    if (!userRef.current) return;
+    await supabase.from("book_toc").delete().eq("book_id", id);
+    let rows: TocRow[] = [];
+    if (res.entries.length) {
+      const { data } = await supabase.from("book_toc")
+        .insert(res.entries.map((en, i) => ({ book_id: id, user_id: userRef.current, title: en.title, page: en.page, printed: en.printed, position: i })))
+        .select("id,title,page,printed,position").order("position");
+      rows = (data ?? []) as TocRow[];
+    }
+    await supabase.from("books").update({ toc_scanned_at: new Date().toISOString(), page_offset: res.offset }).eq("id", id);
+    setBookToc(rows); setPageOffset(res.offset);
+    flashScan(rows.length ? `Contents found: ${rows.length} entries` : "No contents page found. Open Contents ▾ → Edit contents to add chapters yourself.");
+  }
+  async function runImageScan() {
+    setScanMsg("Scanning contents…");
+    try { await applyScan(await scanImages(urls, setScanMsg)); } catch { flashScan("Could not scan the contents page."); }
+  }
+  function rescan() {
+    if (isImage) runImageScan();
+    else { setScanMsg("Scanning contents…"); setScanReq(n => n + 1); }
+  }
+  function openTocEdit() {
+    setTocEdit({ rows: bookToc.map(r => ({ title: r.title, page: String(r.printed ?? r.page) })), offset: String(pageOffset) });
+  }
+  async function saveTocEdit() {
+    if (!tocEdit) return;
+    const off = Math.max(0, parseInt(tocEdit.offset) || 0);
+    const entries = tocEdit.rows.map(r => ({ title: r.title.trim(), n: parseInt(r.page) })).filter(r => r.title && r.n > 0)
+      .map(r => ({ title: r.title, printed: r.n, page: r.n + off }));
+    await applyScan({ entries, offset: off, source: "text" });
+    setTocEdit(null);
+  }
   function openUrl(u: string) { window.open(u, "_blank", "noopener,noreferrer"); }
   async function saveDlg() {
     if (!dlg || !userRef.current) return;
@@ -276,6 +319,17 @@ export default function ReadPage() {
   }
   function go(target: string) { rendRef.current?.display(target); setPanel(""); }
 
+  useEffect(() => {
+    if (!book || !isOwner || scannedRef.current) return;
+    if (isPdf) { scannedRef.current = true; setScanMsg("Scanning contents…"); setScanReq(1); }
+    else if (isImage && urls.length) { scannedRef.current = true; runImageScan(); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [book, isOwner, urls.length]);
+  const tocItems: DropItem[] = isEpub
+    ? toc.map((x, i) => ({ id: String(i), title: x.label, page: null, shown: null, href: x.href }))
+    : bookToc.map(r => ({ id: r.id, title: r.title, page: r.page, shown: String(r.printed ?? r.page) }));
+  const pickToc = (it: DropItem) => { if (it.href) go(it.href); else if (it.page) setJump({ page: it.page }); };
+  const tocDropdown = <TocDropdown items={tocItems} status={scanMsg} canEdit={isOwner && !isEpub} onPick={pickToc} onEdit={openTocEdit} onRescan={rescan} />;
   const linkProps = {
     links, placing,
     onPlace: (pg: number, x: number, y: number) => { setPlacing(false); setDlg({ mode: "new", location: `page:${pg}`, x, y, label: "Take the quiz", url: "" }); },
@@ -290,6 +344,7 @@ export default function ReadPage() {
   return <div className="reader" style={{ background: t.bg, color: t.fg }}>
     {!(isPdf || isImage) && <header className="rbar">
       <button className="secondary small" onClick={() => router.push("/")}>← Library</button>
+      {isEpub && toc.length > 0 && tocDropdown}
       <b className="rtitle">{book?.title ?? "Loading…"}</b>
       {isEpub && <div className="rtools">
         <button className="secondary small" onClick={() => setPanel(panel === "toc" ? "" : "toc")}>Contents</button>
@@ -351,6 +406,19 @@ export default function ReadPage() {
             <button className="secondary small" onClick={() => { setNoting(false); setNoteText(""); }}>Cancel</button></div>
         </div>}
     </div>}
+    {(isPdf || isImage) && <div className="rc rc-topleft"><button aria-label="Back to library" title="Back to library" onClick={() => router.push("/")}>☰</button>{(tocItems.length > 0 || isOwner) && tocDropdown}</div>}
+    {scanMsg && <div className="scanbar">{scanMsg}</div>}
+    {tocEdit && <div className="scrim modalscrim" style={{ zIndex: 60 }}><div className="modal">
+      <div className="mhead"><h2>Edit contents</h2><button className="secondary small" onClick={() => setTocEdit(null)}>✕</button></div>
+      <label>Pages before page 1 (cover, contents, etc.)<input type="number" min={0} value={tocEdit.offset} onChange={e => setTocEdit({ ...tocEdit, offset: e.target.value })} /></label>
+      <p className="muted">Enter each chapter with the page number printed in the book. The reader adds the number above to find the right page.</p>
+      {tocEdit.rows.map((r, i) => <div key={i} className="tocedit">
+        <input value={r.title} placeholder="Chapter / lesson title" onChange={e => setTocEdit({ ...tocEdit, rows: tocEdit.rows.map((x, k) => k === i ? { ...x, title: e.target.value } : x) })} />
+        <input type="number" min={1} value={r.page} placeholder="Page" onChange={e => setTocEdit({ ...tocEdit, rows: tocEdit.rows.map((x, k) => k === i ? { ...x, page: e.target.value } : x) })} />
+        <button className="secondary small" onClick={() => setTocEdit({ ...tocEdit, rows: tocEdit.rows.filter((_, k) => k !== i) })}>🗑</button></div>)}
+      <div className="actions"><button className="secondary" onClick={() => setTocEdit({ ...tocEdit, rows: [...tocEdit.rows, { title: "", page: "" }] })}>＋ Add chapter</button>
+        <button onClick={saveTocEdit}>Save contents</button></div>
+    </div></div>}
     {placing && <div className="placebar">Tap the page where the link should go <button className="secondary small" onClick={() => setPlacing(false)}>Cancel</button></div>}
     {dlg && <div className="scrim modalscrim" style={{ zIndex: 60 }}><div className="modal" style={{ maxWidth: 440 }}>
       <h3>{dlg.mode === "edit" ? "Edit link" : "Add a link"}</h3>
@@ -368,7 +436,7 @@ export default function ReadPage() {
         <div className={`stage ${mode} ${flip}`}><div ref={viewer} className="viewer" /></div>
         <button className="edge right" aria-label="Next page" onClick={() => turn("next")}>›</button>
       </>}
-      {isPdf && url && <PdfReader url={url} initialPage={Number(cfiRef.current) || 1} onProgress={saveProgress} onBack={() => router.push("/")} {...linkProps} onNotes={authed ? () => setPanel(x => x === "notes" ? "" : "notes") : undefined} onSelect={authed ? (t: string) => setSel({ cfi: `page:${locRef.current}`, text: `Page ${locRef.current} — “${t.slice(0, 300)}”` }) : undefined} />}
+      {isPdf && url && <PdfReader scanRequest={scanReq} onScan={applyScan} url={url} initialPage={Number(cfiRef.current) || 1} onProgress={saveProgress} onBack={() => router.push("/")} {...linkProps} jump={jump} pageOffset={pageOffset} onNotes={authed ? () => setPanel(x => x === "notes" ? "" : "notes") : undefined} onSelect={authed ? (t: string) => setSel({ cfi: `page:${locRef.current}`, text: `Page ${locRef.current} — “${t.slice(0, 300)}”` }) : undefined} />}
       {isImage && urls.length > 0 && <ImageReader urls={urls} initialPage={Number(cfiRef.current) || 1} onProgress={saveProgress} onBack={() => router.push("/")} {...linkProps} onNotes={authed ? () => setPanel(x => x === "notes" ? "" : "notes") : undefined} />}
     </main>
 

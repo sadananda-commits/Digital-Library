@@ -2,8 +2,10 @@
 import { useEffect, useRef, useState } from "react";
 import ReaderControls from "./ReaderControls";
 import type { LinkProps } from "./linkTypes";
+import { scanPdf, type ScanResult } from "@/lib/toc";
 
-export default function PdfReader({ url, initialPage, onProgress, onSelect, onBack, onNotes, links = [], placing = false, onPlace, onLinkClick, onPlaceLink, onLinks }: {
+export default function PdfReader({ url, initialPage, onProgress, onSelect, onBack, onNotes, links = [], placing = false, onPlace, onLinkClick, onPlaceLink, onLinks, jump, pageOffset = 0, scanRequest = 0, onScan }: {
+  jump?: { page: number } | null; pageOffset?: number; scanRequest?: number; onScan?: (r: ScanResult) => void;
   url: string; initialPage: number; onProgress: (loc: string, pct: number) => void;
   onSelect?: (text: string) => void; onBack: () => void; onNotes?: () => void;
 } & LinkProps) {
@@ -17,6 +19,8 @@ export default function PdfReader({ url, initialPage, onProgress, onSelect, onBa
   const [fit, setFit] = useState<"page" | "width">("page");
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [err, setErr] = useState("");
+  const [labels, setLabels] = useState<string[] | null>(null);
+  const lastScan = useRef(0);
 
   useEffect(() => {
     let dead = false;
@@ -28,6 +32,7 @@ export default function PdfReader({ url, initialPage, onProgress, onSelect, onBa
         if (dead) return;
         docRef.current = d;
         setTotal(d.numPages);
+        try { setLabels(await d.getPageLabels()); } catch {}
       } catch { setErr("This PDF could not be opened."); }
     })();
     return () => { dead = true; };
@@ -75,6 +80,14 @@ export default function PdfReader({ url, initialPage, onProgress, onSelect, onBa
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, total, fit, size.w, size.h]);
 
+  useEffect(() => { if (jump) setPage(Math.max(1, jump.page)); }, [jump]);
+  useEffect(() => {
+    if (!scanRequest || !total || lastScan.current === scanRequest) return;
+    lastScan.current = scanRequest;
+    scanPdf(docRef.current).then(r => onScan?.(r)).catch(() => onScan?.({ entries: [], offset: 0, source: "none" }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scanRequest, total]);
+
   const next = () => setPage(p => Math.min(total || p, p + 1));
   const prev = () => setPage(p => Math.max(1, p - 1));
   useEffect(() => {
@@ -108,7 +121,7 @@ export default function PdfReader({ url, initialPage, onProgress, onSelect, onBa
           onClick={e => { e.stopPropagation(); onLinkClick?.(l); }}>🔗 {l.label}</button>)}</div>
       </div>}
     <ReaderControls onBack={onBack} onPrev={prev} onNext={next} canPrev={page > 1} canNext={page < total}
-      label={total ? `${page} / ${total}` : "…"} onNotes={onNotes} onPlaceLink={onPlaceLink} onLinks={onLinks} placing={placing}
+      label={!total ? "…" : labels?.[page - 1] && labels[page - 1] !== String(page) ? `Page ${labels[page - 1]} · ${page}/${total}` : pageOffset > 0 && page > pageOffset ? `Page ${page - pageOffset} · ${page}/${total}` : `${page} / ${total}`} onNotes={onNotes} onPlaceLink={onPlaceLink} onLinks={onLinks} placing={placing}
       onFit={() => setFit(f => f === "page" ? "width" : "page")} fitLabel={fit === "page" ? "Fit to width" : "Fit whole page"} />
   </div>;
 }
