@@ -418,9 +418,9 @@ export default function ReadPage() {
     {scanUi.open && <div className="scanpanel">
       <div className="mhead"><b>Contents scan</b><button className="secondary small" onClick={() => setScanUi(u => ({ ...u, open: false }))}>✕</button></div>
       <ol className="scansteps">
-        <li className={scanUi.step >= 2 || scanUi.rows ? "done" : "now"}><b>Step 1 · Chapter names</b>
+        <li className={scanUi.step >= 2 || scanUi.rows ? "done" : "now"}><b>Step 1 · Chapter numbers and names</b>
           {scanUi.names.length > 0 && <div className="scannames">{scanUi.names.map((n, i) => <span key={i}>{i + 1}. {n}</span>)}</div>}</li>
-        <li className={scanUi.rows || scanUi.step >= 3 ? "done" : scanUi.step === 2 ? "now" : ""}><b>Step 2 · Finding each chapter on the PDF pages</b>
+        <li className={scanUi.rows || scanUi.step >= 3 ? "done" : scanUi.step === 2 ? "now" : ""}><b>Step 2 · Looking through the PDF pages for each chapter</b>
           {scanUi.step === 2 && !scanUi.rows && <small>{scanUi.message}</small>}</li>
         <li className={scanUi.rows ? "done" : scanUi.step >= 3 ? "now" : ""}><b>Step 3 · PDF page number for each chapter</b>
           {scanUi.rows && scanUi.rows.length > 0 && <table className="scantable"><thead><tr><th>Chapter</th><th>PDF page</th></tr></thead>
