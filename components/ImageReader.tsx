@@ -34,6 +34,6 @@ export default function ImageReader({ urls, initialPage, onProgress, onBack, onN
           onClick={e => { e.stopPropagation(); onLinkClick?.(l); }}>🔗 {l.label}</button>)}</div>
     {urls[i + 1] && <link rel="preload" as="image" href={urls[i + 1]} />}
     <ReaderControls onBack={onBack} onPrev={prev} onNext={next} canPrev={i > 0} canNext={i < urls.length - 1}
-      label={pageOffset > 0 && i + 1 > pageOffset ? `Page ${i + 1 - pageOffset} · ${i + 1}/${urls.length}` : `${i + 1} / ${urls.length}`} onNotes={onNotes} onPlaceLink={onPlaceLink} onLinks={onLinks} placing={placing} />
+      label={`${i + 1} / ${urls.length}${pageOffset > 0 && i + 1 > pageOffset ? ` · book p. ${i + 1 - pageOffset}` : ""}`} onNotes={onNotes} onPlaceLink={onPlaceLink} onLinks={onLinks} placing={placing} />
   </div>;
 }

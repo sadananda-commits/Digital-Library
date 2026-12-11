@@ -143,3 +143,10 @@ textarea{display:block;width:100%;margin-top:7px;padding:12px;border:1px solid v
 .tocfoot{display:flex;gap:8px;padding:8px 6px 4px;border-top:1px solid var(--line);margin-top:4px}
 .scanbar{position:absolute;z-index:20;top:12px;left:50%;transform:translateX(-50%);background:#26342e;color:#fff;padding:9px 16px;border-radius:14px;font-size:13px;max-width:70vw;text-align:center}
 .tocedit{display:grid;grid-template-columns:1fr 80px auto;gap:8px;align-items:center;margin-bottom:8px}.tocedit input{margin:0}
+
+.scanpanel{position:fixed;left:12px;bottom:64px;z-index:26;width:min(350px,88vw);max-height:62vh;overflow:auto;background:#fff;color:#26342e;border-radius:14px;padding:14px;box-shadow:0 18px 50px #0005;font-size:13px}
+.scansteps{list-style:none;padding:0;margin:8px 0;display:grid;gap:10px}
+.scansteps li{opacity:.55}.scansteps li.now,.scansteps li.done{opacity:1}
+.scansteps li.now b{color:#2563eb}.scansteps li.done b{color:var(--green)}.scansteps li.done b:before{content:"✓ "}
+.scannames{display:flex;flex-direction:column;gap:2px;max-height:130px;overflow:auto;margin-top:4px;font-size:12px}
+.scantable{width:100%;border-collapse:collapse;font-size:12px;margin-top:6px}.scantable th,.scantable td{text-align:left;padding:5px 6px;border-bottom:1px solid var(--line)}.scantable td:last-child,.scantable th:last-child{text-align:right;white-space:nowrap}
