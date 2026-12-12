@@ -262,6 +262,7 @@ export default function Home() {
       <button className="dact" onClick={() => { setDrawer(false); setView("library"); }}>📚 Books ({books.length})</button>
       <button className="dact" onClick={() => { setDrawer(false); setModal("add"); }}>＋ Add a book</button>
       <button className="dact" onClick={openNotes}>📝 My notes</button>
+      <a className="dact" href="/students">🎓 Students / Study schedule</a>
       <button className="secondary dsign" onClick={signOut}>Sign out</button>
     </aside>
 

@@ -1,0 +1,203 @@
+"use client";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useParams } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+import ScheduleTable, { Item, SFile } from "@/components/ScheduleTable";
+
+type Student = { id: string; teacher_id: string; name: string; student_email: string | null };
+type View = "day" | "week" | "month";
+const BUCKET = "family-books";
+
+const iso = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const parse = (s: string) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+const addDays = (s: string, n: number) => { const d = parse(s); d.setDate(d.getDate() + n); return iso(d); };
+const mondayOf = (s: string) => addDays(s, -((parse(s).getDay() + 6) % 7));
+
+function range(view: View, day: string): [string, string] {
+  if (view === "day") return [day, day];
+  if (view === "week") { const s = mondayOf(day); return [s, addDays(s, 6)]; }
+  const d = parse(day);
+  const s = mondayOf(iso(new Date(d.getFullYear(), d.getMonth(), 1)));
+  return [s, addDays(s, 41)]; // 6 weeks grid
+}
+const fmt = (s: string, o: Intl.DateTimeFormatOptions) => parse(s).toLocaleDateString(undefined, o);
+
+export default function StudentSchedule() {
+  const { id: sid } = useParams<{ id: string }>();
+  const supabase = useMemo(() => createClient(), []);
+  const [uid, setUid] = useState("");
+  const [student, setStudent] = useState<Student | null>(null);
+  const [view, setView] = useState<View>("day");
+  const [day, setDay] = useState(iso(new Date())); // loads today
+  const [items, setItems] = useState<Item[]>([]);
+  const [files, setFiles] = useState<SFile[]>([]);
+  const [err, setErr] = useState("");
+  const [ready, setReady] = useState(false);
+
+  const isTeacher = !!student && student.teacher_id === uid;
+
+  const load = useCallback(async () => {
+    const { data: u } = await supabase.auth.getUser();
+    if (!u.user) { setReady(true); return; }
+    setUid(u.user.id);
+    const st = await supabase.from("students").select("*").eq("id", sid).maybeSingle();
+    if (st.error || !st.data) { setErr(st.error?.message || "Student not found or no access."); setReady(true); return; }
+    setStudent(st.data as any as Student);
+
+    const [from, to] = range(view, day);
+    const it = await supabase.from("schedule_items").select("*").eq("student_id", sid)
+      .gte("day", from).lte("day", to)
+      .order("day").order("position").order("created_at");
+    if (it.error) { setErr(it.error.message); setReady(true); return; }
+    const rows = (it.data as any as Item[]) ?? [];
+    setItems(rows);
+
+    if (view === "day" && rows.length) {
+      const f = await supabase.from("schedule_files").select("*")
+        .in("item_id", rows.map((r) => r.id)).order("created_at");
+      if (f.error) setErr(f.error.message);
+      setFiles((f.data as any as SFile[]) ?? []);
+    } else setFiles([]);
+    setReady(true);
+  }, [supabase, sid, view, day]);
+
+  useEffect(() => { load(); }, [load]);
+
+  /* ---------- navigation ---------- */
+  function step(dir: 1 | -1) {
+    if (view === "day") setDay(addDays(day, dir));
+    else if (view === "week") setDay(addDays(day, 7 * dir));
+    else { const d = parse(day); d.setDate(1); d.setMonth(d.getMonth() + dir); setDay(iso(d)); }
+  }
+  function openDay(d: string) { setDay(d); setView("day"); }
+
+  /* ---------- row actions (teacher) ---------- */
+  async function addRow(kind: Item["kind"]) {
+    const n = items.filter((i) => i.day === day && i.kind === kind).length;
+    const { error } = await supabase.from("schedule_items")
+      .insert({ student_id: sid, kind, day, position: n });
+    if (error) return setErr(error.message);
+    load();
+  }
+  async function saveRow(id: string, patch: Partial<Item>) {
+    setItems((xs) => xs.map((x) => (x.id === id ? { ...x, ...patch } : x))); // optimistic
+    const { error } = await supabase.from("schedule_items").update(patch).eq("id", id);
+    if (error) { setErr(error.message); load(); }
+  }
+  async function deleteRow(id: string) {
+    const paths = files.filter((f) => f.item_id === id).map((f) => f.file_path);
+    const { error } = await supabase.from("schedule_items").delete().eq("id", id);
+    if (error) return setErr(error.message);
+    if (paths.length) await supabase.storage.from(BUCKET).remove(paths);
+    load();
+  }
+
+  /* ---------- files ---------- */
+  async function upload(item: Item, file: File) {
+    setErr("");
+    const safe = file.name.replace(/[^\w.\-]+/g, "_");
+    const path = `study/${sid}/${item.id}/${crypto.randomUUID()}-${safe}`;
+    const up = await supabase.storage.from(BUCKET).upload(path, file, { upsert: false });
+    if (up.error) return setErr(up.error.message);
+    const { error } = await supabase.from("schedule_files").insert({
+      item_id: item.id, student_id: sid, uploader_id: uid,
+      role: isTeacher ? "teacher" : "student", file_path: path, file_name: file.name,
+    });
+    if (error) { await supabase.storage.from(BUCKET).remove([path]); return setErr(error.message); }
+    load();
+  }
+  async function openFile(f: SFile) {
+    const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(f.file_path, 3600);
+    if (error || !data) return setErr(error?.message || "Could not open file.");
+    window.open(data.signedUrl, "_blank", "noopener,noreferrer");
+  }
+  async function removeFile(f: SFile) {
+    const { error } = await supabase.from("schedule_files").delete().eq("id", f.id);
+    if (error) return setErr(error.message);
+    await supabase.storage.from(BUCKET).remove([f.file_path]);
+    load();
+  }
+
+  if (!ready) return <main className="stpage"><p>Loading…</p></main>;
+  if (!uid) return <main className="stpage"><p>Please sign in first. <a href="/">Go home</a></p></main>;
+  if (!student) return <main className="stpage"><p className="sterr">{err}</p><a href="/students">← Students</a></main>;
+
+  const today = iso(new Date());
+  const [from, to] = range(view, day);
+  const byDay = (d: string) => items.filter((i) => i.day === d);
+
+  const title =
+    view === "day" ? fmt(day, { weekday: "long", day: "numeric", month: "long", year: "numeric" })
+    : view === "week" ? `${fmt(from, { day: "numeric", month: "short" })} – ${fmt(to, { day: "numeric", month: "short", year: "numeric" })}`
+    : fmt(day, { month: "long", year: "numeric" });
+
+  return (
+    <main className="stpage">
+      <div className="sthead">
+        <a href="/students" className="stbtn" aria-label="Back to students">← Students</a>
+        <h2>{student.name} — Study Schedule</h2>
+      </div>
+
+      <div className="stbar">
+        <button className="stbtn" onClick={() => step(-1)} aria-label="Previous">‹</button>
+        <button className="stbtn" onClick={() => setDay(today)}>Today</button>
+        <button className="stbtn" onClick={() => step(1)} aria-label="Next">›</button>
+        <strong className="sttitle">{title}</strong>
+        <select className="stinput stsel" value={view} aria-label="Calendar view"
+          onChange={(e) => setView(e.target.value as View)}>
+          <option value="day">Day view</option>
+          <option value="week">Week view</option>
+          <option value="month">Month view</option>
+        </select>
+      </div>
+      {err && <p className="sterr" onClick={() => setErr("")}>{err} (tap to dismiss)</p>}
+
+      {view === "day" && (
+        <>
+          <ScheduleTable title="Class" kind="class" isTeacher={isTeacher} uid={uid}
+            rows={items.filter((i) => i.kind === "class")} files={files}
+            onAdd={() => addRow("class")} onSave={saveRow} onDelete={deleteRow}
+            onUpload={upload} onOpen={openFile} onRemoveFile={removeFile} />
+          <ScheduleTable title="Homework" kind="homework" isTeacher={isTeacher} uid={uid}
+            rows={items.filter((i) => i.kind === "homework")} files={files}
+            onAdd={() => addRow("homework")} onSave={saveRow} onDelete={deleteRow}
+            onUpload={upload} onOpen={openFile} onRemoveFile={removeFile} />
+        </>
+      )}
+
+      {view === "week" && (
+        <div className="stweek">
+          {Array.from({ length: 7 }, (_, i) => addDays(from, i)).map((d) => (
+            <button key={d} className={"stday" + (d === today ? " today" : "")} onClick={() => openDay(d)}>
+              <b>{fmt(d, { weekday: "short", day: "numeric" })}</b>
+              {byDay(d).length === 0 && <small>—</small>}
+              {byDay(d).map((i) => (
+                <small key={i.id}>{i.kind === "class" ? "📘" : "📝"} {i.subject || "(untitled)"}{i.chapter ? ` · ${i.chapter}` : ""}</small>
+              ))}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {view === "month" && (
+        <div className="stmonth">
+          {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((h) => <div key={h} className="sthd">{h}</div>)}
+          {Array.from({ length: 42 }, (_, i) => addDays(from, i)).map((d) => {
+            const c = byDay(d).filter((i) => i.kind === "class").length;
+            const h = byDay(d).filter((i) => i.kind === "homework").length;
+            const other = parse(d).getMonth() !== parse(day).getMonth();
+            return (
+              <button key={d} className={"stcell" + (d === today ? " today" : "") + (other ? " other" : "")}
+                onClick={() => openDay(d)}>
+                <span>{parse(d).getDate()}</span>
+                {c > 0 && <small>📘 {c}</small>}
+                {h > 0 && <small>📝 {h}</small>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </main>
+  );
+}

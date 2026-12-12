@@ -150,3 +150,39 @@ textarea{display:block;width:100%;margin-top:7px;padding:12px;border:1px solid v
 .scansteps li.now b{color:#2563eb}.scansteps li.done b{color:var(--green)}.scansteps li.done b:before{content:"✓ "}
 .scannames{display:flex;flex-direction:column;gap:2px;max-height:130px;overflow:auto;margin-top:4px;font-size:12px}
 .scantable{width:100%;border-collapse:collapse;font-size:12px;margin-top:6px}.scantable th,.scantable td{text-align:left;padding:5px 6px;border-bottom:1px solid var(--line)}.scantable td:last-child,.scantable th:last-child{text-align:right;white-space:nowrap}
+
+/* Study Schedule (V10) */
+.stpage{max-width:1100px;margin:0 auto;padding:16px;color:var(--ink)}
+.sthead{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+.sthead h2,.sthead h3{margin:8px 0;font-family:"Playfair Display",serif}
+.stbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}
+.sttitle{flex:1;min-width:160px}
+.stbtn{background:var(--green);color:#fff;border:0;border-radius:8px;padding:8px 12px;cursor:pointer;text-decoration:none;font:inherit}
+.stbtn.small{padding:4px 8px;font-size:.85em}
+.stinput{border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit;background:var(--paper);color:var(--ink);width:100%;box-sizing:border-box}
+.stsel{width:auto}
+.stblock{margin:18px 0}
+.sttablewrap{overflow-x:auto}
+.sttable{width:100%;border-collapse:collapse;min-width:720px}
+.sttable th,.sttable td{border:1px solid var(--line);padding:6px;text-align:left;vertical-align:top}
+.sttable th{background:var(--cream)}
+.stempty{text-align:center;color:var(--muted)}
+.stfile{display:flex;align-items:center;gap:6px;margin-bottom:4px}
+.stlink{background:none;border:0;color:var(--green);text-decoration:underline;cursor:pointer;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0;font:inherit}
+.stbadge{font-size:.7em;border-radius:6px;padding:1px 6px;background:var(--cream);color:var(--muted)}
+.stbadge.student{background:#dff0e4}
+.stx{background:none;border:0;cursor:pointer;color:var(--muted)}
+.sterr{color:#b3261e;cursor:pointer}
+.stadd{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;margin:12px 0}
+.stgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.stcard{display:flex;justify-content:space-between;align-items:center;border:1px solid var(--line);background:var(--cream);border-radius:10px;padding:12px}
+.stcard a{display:flex;flex-direction:column;color:var(--ink);text-decoration:none}
+.stcard small{color:var(--muted)}
+.stweek{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.stday,.stcell{display:flex;flex-direction:column;gap:3px;align-items:flex-start;text-align:left;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:8px;padding:6px;cursor:pointer;font:inherit;min-height:90px}
+.stday.today,.stcell.today{outline:2px solid var(--green)}
+.stmonth{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.sthd{text-align:center;color:var(--muted);font-size:.85em}
+.stcell{min-height:64px}.stcell.other{opacity:.45}
+@media(max-width:800px){.stweek{grid-template-columns:1fr}.stadd{grid-template-columns:1fr}}
+a.dact{display:block;text-decoration:none;border-radius:8px}
