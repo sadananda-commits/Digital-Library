@@ -1,5 +1,5 @@
 "use client";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 export type Item = {
   id: string; student_id: string; kind: "class" | "homework"; day: string;
@@ -20,15 +20,47 @@ type Props = {
   onAdd: () => void;
   onSave: (id: string, patch: Partial<Item>) => void;
   onDelete: (id: string) => void;
-  onUpload: (item: Item, file: File) => void;
+  onUpload: (item: Item, files: File[]) => Promise<void>;
   onOpen: (f: SFile) => void;
   onRemoveFile: (f: SFile) => void;
 };
 
+/* Choose file(s) from the computer, see their names, then press Save */
+function UploadCell({ label, onSave }: { label: string; onSave: (files: File[]) => Promise<void> }) {
+  const [picked, setPicked] = useState<File[]>([]);
+  const [state, setState] = useState<"" | "busy" | "done">("");
+  const ref = useRef<HTMLInputElement>(null);
+
+  async function save() {
+    if (!picked.length) return;
+    setState("busy");
+    await onSave(picked);
+    setPicked([]);
+    if (ref.current) ref.current.value = "";
+    setState("done");
+    setTimeout(() => setState(""), 2500);
+  }
+
+  return (
+    <div className="stup">
+      <label className="stbtn small stchoose">
+        Choose file
+        <input ref={ref} type="file" multiple hidden
+          onChange={(e) => { setPicked(Array.from(e.target.files ?? [])); setState(""); }} />
+      </label>
+      {picked.map((f, i) => <div key={i} className="stpicked" title={f.name}>{f.name}</div>)}
+      {picked.length > 0 && (
+        <button className="stbtn small" disabled={state === "busy"} onClick={save}>
+          {state === "busy" ? "Saving…" : label}
+        </button>
+      )}
+      {state === "done" && <span className="stok">Saved ✓</span>}
+    </div>
+  );
+}
+
 export default function ScheduleTable(p: Props) {
   const canUpload = p.isTeacher || p.kind === "homework";
-  const fileInput = useRef<HTMLInputElement>(null);
-  const target = useRef<Item | null>(null);
 
   function field(r: Item, key: "subject" | "chapter" | "description" | "link") {
     const val = (r[key] ?? "") as string;
@@ -57,22 +89,26 @@ export default function ScheduleTable(p: Props) {
     );
   }
 
+  function fileLine(f: SFile) {
+    return (
+      <div key={f.id} className="stfile">
+        <button className="stlink" onClick={() => p.onOpen(f)} title={"Open " + f.file_name}>
+          📄 {f.file_name}
+        </button>
+        {(p.isTeacher || f.uploader_id === p.uid) && (
+          <button className="stx" aria-label="Remove file" title="Remove file"
+            onClick={() => confirm("Remove this file?") && p.onRemoveFile(f)}>✕</button>
+        )}
+      </div>
+    );
+  }
+
   return (
     <section className="stblock">
       <div className="sthead">
         <h3>{p.title}</h3>
         {p.isTeacher && <button className="stbtn" onClick={p.onAdd}>+ Add row</button>}
       </div>
-      <input
-        ref={fileInput}
-        type="file"
-        hidden
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f && target.current) p.onUpload(target.current, f);
-          e.target.value = "";
-        }}
-      />
       <div className="sttablewrap">
         <table className="sttable">
           <thead>
@@ -87,6 +123,8 @@ export default function ScheduleTable(p: Props) {
             )}
             {p.rows.map((r, i) => {
               const fs = p.files.filter((f) => f.item_id === r.id);
+              const teacherFiles = fs.filter((f) => f.role === "teacher");
+              const studentFiles = fs.filter((f) => f.role === "student");
               return (
                 <tr key={r.id}>
                   <td>{i + 1}</td>
@@ -95,29 +133,30 @@ export default function ScheduleTable(p: Props) {
                   <td>{field(r, "description")}</td>
                   <td>{field(r, "link")}</td>
                   <td>
-                    {fs.map((f) => (
-                      <div key={f.id} className="stfile">
-                        <button className="stlink" onClick={() => p.onOpen(f)} title={f.file_name}>
-                          {f.file_name}
-                        </button>
-                        <span className={"stbadge " + f.role}>
-                          {p.kind === "homework" ? (f.role === "teacher" ? "Question" : "Answer") : "File"}
-                        </span>
-                        {(p.isTeacher || f.uploader_id === p.uid) && (
-                          <button className="stx" aria-label="Remove file" title="Remove file"
-                            onClick={() => confirm("Remove this file?") && p.onRemoveFile(f)}>✕</button>
-                        )}
-                      </div>
-                    ))}
+                    {p.kind === "homework" ? (
+                      <>
+                        <div className="stgroup">Questions (from teacher)</div>
+                        {teacherFiles.length === 0 && <div className="stnone">No file yet</div>}
+                        {teacherFiles.map(fileLine)}
+                        <div className="stgroup">Answers (from student)</div>
+                        {studentFiles.length === 0 && <div className="stnone">No answer yet</div>}
+                        {studentFiles.map(fileLine)}
+                      </>
+                    ) : (
+                      <>
+                        {fs.length === 0 && <div className="stnone">No file</div>}
+                        {fs.map(fileLine)}
+                      </>
+                    )}
                     {canUpload && (
-                      <button className="stbtn small"
-                        onClick={() => { target.current = r; fileInput.current?.click(); }}>
-                        {p.isTeacher || p.kind === "class" ? "Upload" : "Upload answer"}
-                      </button>
+                      <UploadCell
+                        label={p.kind === "homework" ? (p.isTeacher ? "Save question file" : "Save my answer") : "Save file"}
+                        onSave={(files) => p.onUpload(r, files)}
+                      />
                     )}
                     {p.isTeacher && (
                       <button className="stx" aria-label="Delete row" title="Delete row"
-                        onClick={() => confirm("Delete this row and its files?") && p.onDelete(r.id)}>🗑</button>
+                        onClick={() => confirm("Delete this row and its files?") && p.onDelete(r.id)}>🗑 Delete row</button>
                     )}
                   </td>
                 </tr>

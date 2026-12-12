@@ -94,18 +94,25 @@ export default function StudentSchedule() {
   }
 
   /* ---------- files ---------- */
-  async function upload(item: Item, file: File) {
+  async function upload(item: Item, picked: File[]) {
     setErr("");
-    const safe = file.name.replace(/[^\w.\-]+/g, "_");
-    const path = `study/${sid}/${item.id}/${crypto.randomUUID()}-${safe}`;
-    const up = await supabase.storage.from(BUCKET).upload(path, file, { upsert: false });
-    if (up.error) return setErr(up.error.message);
-    const { error } = await supabase.from("schedule_files").insert({
-      item_id: item.id, student_id: sid, uploader_id: uid,
-      role: isTeacher ? "teacher" : "student", file_path: path, file_name: file.name,
-    });
-    if (error) { await supabase.storage.from(BUCKET).remove([path]); return setErr(error.message); }
-    load();
+    const failed: string[] = [];
+    for (const file of picked) {
+      const safe = file.name.replace(/[^\w.\-]+/g, "_");
+      const path = `study/${sid}/${item.id}/${crypto.randomUUID()}-${safe}`;
+      const up = await supabase.storage.from(BUCKET).upload(path, file, { upsert: false });
+      if (up.error) { failed.push(`${file.name}: ${up.error.message}`); continue; }
+      const { error } = await supabase.from("schedule_files").insert({
+        item_id: item.id, student_id: sid, uploader_id: uid,
+        role: isTeacher ? "teacher" : "student", file_path: path, file_name: file.name,
+      });
+      if (error) {
+        await supabase.storage.from(BUCKET).remove([path]);
+        failed.push(`${file.name}: ${error.message}`);
+      }
+    }
+    if (failed.length) setErr("Upload failed - " + failed.join(" | "));
+    await load();
   }
   async function openFile(f: SFile) {
     const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(f.file_path, 3600);

@@ -186,3 +186,10 @@ textarea{display:block;width:100%;margin-top:7px;padding:12px;border:1px solid v
 .stcell{min-height:64px}.stcell.other{opacity:.45}
 @media(max-width:800px){.stweek{grid-template-columns:1fr}.stadd{grid-template-columns:1fr}}
 a.dact{display:block;text-decoration:none;border-radius:8px}
+
+.stup{margin-top:6px;display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+.stchoose{display:inline-block;cursor:pointer}
+.stpicked{font-size:.85em;color:var(--muted);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stok{color:var(--green);font-size:.85em}
+.stgroup{font-size:.75em;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);margin:6px 0 2px}
+.stnone{font-size:.85em;color:var(--muted)}
