@@ -38,6 +38,8 @@ export default function TeacherForm() {
   const [note, setNote] = useState("");
   const [ready, setReady] = useState(false);
   const [answers, setAnswers] = useState<AFile[]>([]);        // student answer files for the shown day
+  const [questions, setQuestions] = useState<AFile[]>([]);    // teacher question files for the shown day
+  const [lb, setLb] = useState<{ title: string; list: AFile[]; i: number } | null>(null); // full-screen viewer
   const [openAns, setOpenAns] = useState<string | null>(null); // item whose answers are expanded
   const [thumbs, setThumbs] = useState<Record<string, string>>({}); // file id -> signed URL (images)
 
@@ -55,10 +57,12 @@ export default function TeacherForm() {
     setItems(loaded);
     const hw = loaded.filter((x) => x.kind === "homework").map((x) => x.id);
     if (hw.length) {
-      const af = await supabase.from("schedule_files").select("*").in("item_id", hw).eq("role", "student").order("created_at");
+      const af = await supabase.from("schedule_files").select("*").in("item_id", hw).order("created_at");
       if (af.error) setErr(af.error.message);
-      setAnswers((af.data as any as AFile[]) ?? []);
-    } else setAnswers([]);
+      const all = (af.data as any as AFile[]) ?? [];
+      setAnswers(all.filter((x) => x.role === "student"));
+      setQuestions(all.filter((x) => x.role === "teacher"));
+    } else { setAnswers([]); setQuestions([]); }
     const list = await supabase.from("subject_chapters").select("subject,chapter")
       .eq("teacher_id", u.user.id).order("subject").order("chapter");
     setSc(list.error ? [] : ((list.data as any as SC[]) ?? []));
@@ -110,10 +114,11 @@ export default function TeacherForm() {
 
   /* ---------- student answers ---------- */
   const answersOf = useCallback((itemId: string) => answers.filter((a) => a.item_id === itemId), [answers]);
+  const questionsOf = useCallback((itemId: string) => questions.filter((a) => a.item_id === itemId), [questions]);
   async function toggleAnswers(it: Item) {
     if (openAns === it.id) { setOpenAns(null); return; }
     setOpenAns(it.id);
-    const imgs = answersOf(it.id).filter((f) => isImg(f.file_name) && !thumbs[f.id]);
+    const imgs = [...questionsOf(it.id), ...answersOf(it.id)].filter((f) => isImg(f.file_name) && !thumbs[f.id]);
     if (!imgs.length) return;
     const { data, error } = await supabase.storage.from(BUCKET).createSignedUrls(imgs.map((f) => f.file_path), 3600);
     if (error || !data) return setErr(error?.message || "Could not load the answer photos.");
@@ -123,6 +128,25 @@ export default function TeacherForm() {
       return n;
     });
   }
+
+  /* full-screen viewer: opens inside the page, so "Back" returns to the same day's list */
+  function viewFile(title: string, list: AFile[], f: AFile) {
+    const imgs = list.filter((x) => isImg(x.file_name) && thumbs[x.id]);
+    const i = imgs.findIndex((x) => x.id === f.id);
+    if (i >= 0) setLb({ title, list: imgs, i });
+  }
+  function closeLb() {
+    setLb(null);
+    if (typeof window !== "undefined" && window.history.state?.llLb) window.history.back();
+  }
+  useEffect(() => {
+    if (!lb) return;
+    // the phone's own Back button / swipe-back also closes the viewer instead of leaving the page
+    window.history.pushState({ ...(window.history.state ?? {}), llLb: 1 }, "", window.location.href);
+    const onPop = () => setLb(null);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [lb !== null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---------- wizard ---------- */
   function set<K extends keyof Draft>(k: K, v: Draft[K]) { setDraft((d) => (d ? { ...d, [k]: v } : d)); }
@@ -340,7 +364,7 @@ export default function TeacherForm() {
             {it.kind === "homework" && (
               <button type="button" className={"stbtn small ansbtn" + (answersOf(it.id).length ? " has" : "")}
                 onClick={() => toggleAnswers(it)} aria-expanded={openAns === it.id}>
-                📥 Student answers ({answersOf(it.id).length}) {openAns === it.id ? "▲" : "▼"}
+                📥 Questions ({questionsOf(it.id).length}) · Answers ({answersOf(it.id).length}) {openAns === it.id ? "▲" : "▼"}
               </button>
             )}
           </div>
@@ -351,25 +375,54 @@ export default function TeacherForm() {
         </div>
         {openAns === it.id && (
           <div className="anspanel">
-            {answersOf(it.id).length === 0 && <p className="wzhint">{student.name} has not uploaded any answers yet.</p>}
-            {answersOf(it.id).map((f) => (
-              <div key={f.id} className="ansfile">
-                {isImg(f.file_name) && thumbs[f.id] ? (
-                  <a href={thumbs[f.id]} target="_blank" rel="noopener noreferrer">
-                    <img src={thumbs[f.id]} alt={f.file_name} className="ansimg" />
-                  </a>
-                ) : (
-                  <button type="button" className="stlink"
-                    onClick={async () => { const m = await openStored(supabase, f.file_path); if (m) setErr(m); }}>
-                    📄 {f.file_name}
-                  </button>
-                )}
-                {f.created_at && <small>Uploaded {new Date(f.created_at).toLocaleString()}</small>}
-              </div>
-            ))}
+            <div className="anscols">
+              {([
+                ["Questions", questionsOf(it.id), "No question sheet attached."],
+                ["Answers", answersOf(it.id), `${student.name} has not uploaded any answers yet.`],
+              ] as [string, AFile[], string][]).map(([label, list, empty]) => (
+                <div key={label} className="anscol">
+                  <b className="anshead">{label} ({list.length})</b>
+                  {list.length === 0 && <p className="wzhint">{empty}</p>}
+                  {list.map((f) => (
+                    <div key={f.id} className="ansfile">
+                      {isImg(f.file_name) && thumbs[f.id] ? (
+                        <button type="button" className="ansthumb" aria-label={"View " + f.file_name}
+                          onClick={() => viewFile(`${label} · ${it.subject || "Homework"}`, list, f)}>
+                          <img src={thumbs[f.id]} alt={f.file_name} className="ansimg" />
+                        </button>
+                      ) : (
+                        <button type="button" className="stlink"
+                          onClick={async () => { const m = await openStored(supabase, f.file_path); if (m) setErr(m); }}>
+                          📄 {f.file_name}
+                        </button>
+                      )}
+                      {f.created_at && <small>{new Date(f.created_at).toLocaleString()}</small>}
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </div>))}
+      {lb && (
+        <div className="lbox" role="dialog" aria-modal="true" aria-label={lb.title}>
+          <div className="lbtop">
+            <button type="button" className="lbbtn" onClick={closeLb}>← Back to schedule</button>
+            <span className="lbtitle">{lb.title} · {lb.i + 1}/{lb.list.length}</span>
+            <button type="button" className="lbbtn" onClick={closeLb} aria-label="Close">✕</button>
+          </div>
+          <div className="lbimgwrap" onClick={closeLb}>
+            <img src={thumbs[lb.list[lb.i].id]} alt={lb.list[lb.i].file_name} className="lbimg" onClick={(e) => e.stopPropagation()} />
+          </div>
+          {lb.list.length > 1 && (
+            <div className="lbnav">
+              <button type="button" className="lbbtn" disabled={lb.i === 0} onClick={() => setLb({ ...lb, i: lb.i - 1 })}>‹ Prev</button>
+              <button type="button" className="lbbtn" disabled={lb.i === lb.list.length - 1} onClick={() => setLb({ ...lb, i: lb.i + 1 })}>Next ›</button>
+            </div>
+          )}
+        </div>
+      )}
     </Screen>
   );
 }

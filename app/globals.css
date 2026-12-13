@@ -286,3 +286,17 @@ textarea.wzin{height:34dvh;min-height:110px;resize:none}
 .ansfile{display:flex;flex-direction:column;gap:4px;align-items:flex-start;margin-top:10px}
 .ansfile small{color:var(--muted)}
 .ansimg{display:block;max-width:100%;max-height:260px;border-radius:10px;border:1px solid var(--line)}
+/* Teacher form: questions | answers side by side + full-screen viewer */
+.anscols{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.anscol{min-width:0;display:flex;flex-direction:column}
+.anscol+.anscol{border-left:1px solid var(--line);padding-left:10px}
+.anshead{font-size:.85em}
+.ansthumb{border:0;background:none;padding:0;cursor:zoom-in;display:block;max-width:100%}
+.ansimg{max-height:200px;width:100%;object-fit:cover}
+.lbox{position:fixed;inset:0;z-index:1000;background:rgba(15,20,17,.96);display:flex;flex-direction:column}
+.lbtop,.lbnav{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;color:#fff;flex:none}
+.lbtitle{font-size:.85em;opacity:.85;text-align:center;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lbbtn{font:inherit;font-weight:600;color:#fff;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.3);border-radius:10px;padding:10px 14px;min-height:44px;cursor:pointer}
+.lbbtn:disabled{opacity:.35}
+.lbimgwrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:auto;padding:4px}
+.lbimg{max-width:100%;max-height:100%;object-fit:contain}
