@@ -13,6 +13,8 @@ type Draft = {
   id?: string; kind: Item["kind"]; subject: string; chapter: string;
   description: string; link: string; status: string; status_date: string;
 };
+type AFile = SFile & { created_at?: string };
+const isImg = (n: string) => /\.(jpe?g|png|webp|gif)$/i.test(n);
 const NEW = "__new__";
 const LAST = 6; // steps 0..6
 
@@ -35,6 +37,9 @@ export default function TeacherForm() {
   const [err, setErr] = useState("");
   const [note, setNote] = useState("");
   const [ready, setReady] = useState(false);
+  const [answers, setAnswers] = useState<AFile[]>([]);        // student answer files for the shown day
+  const [openAns, setOpenAns] = useState<string | null>(null); // item whose answers are expanded
+  const [thumbs, setThumbs] = useState<Record<string, string>>({}); // file id -> signed URL (images)
 
   const load = useCallback(async () => {
     const { data: u } = await supabase.auth.getUser();
@@ -46,13 +51,21 @@ export default function TeacherForm() {
     const it = await supabase.from("schedule_items").select("*").eq("student_id", sid).eq("day", day)
       .order("position").order("created_at");
     if (it.error) setErr(it.error.message);
-    setItems((it.data as any as Item[]) ?? []);
+    const loaded = (it.data as any as Item[]) ?? [];
+    setItems(loaded);
+    const hw = loaded.filter((x) => x.kind === "homework").map((x) => x.id);
+    if (hw.length) {
+      const af = await supabase.from("schedule_files").select("*").in("item_id", hw).eq("role", "student").order("created_at");
+      if (af.error) setErr(af.error.message);
+      setAnswers((af.data as any as AFile[]) ?? []);
+    } else setAnswers([]);
     const list = await supabase.from("subject_chapters").select("subject,chapter")
       .eq("teacher_id", u.user.id).order("subject").order("chapter");
     setSc(list.error ? [] : ((list.data as any as SC[]) ?? []));
     setReady(true);
   }, [supabase, sid, day]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { setOpenAns(null); setThumbs({}); }, [day]);
   useEffect(() => { if (!note) return; const t = setTimeout(() => setNote(""), 3000); return () => clearTimeout(t); }, [note]);
 
   const subjects = useMemo(() => Array.from(new Set(sc.map((x) => x.subject))), [sc]);
@@ -93,6 +106,22 @@ export default function TeacherForm() {
     if (error) return setErr(error.message);
     await supabase.storage.from(BUCKET).remove([f.file_path]);
     setExisting((x) => x.filter((y) => y.id !== f.id));
+  }
+
+  /* ---------- student answers ---------- */
+  const answersOf = useCallback((itemId: string) => answers.filter((a) => a.item_id === itemId), [answers]);
+  async function toggleAnswers(it: Item) {
+    if (openAns === it.id) { setOpenAns(null); return; }
+    setOpenAns(it.id);
+    const imgs = answersOf(it.id).filter((f) => isImg(f.file_name) && !thumbs[f.id]);
+    if (!imgs.length) return;
+    const { data, error } = await supabase.storage.from(BUCKET).createSignedUrls(imgs.map((f) => f.file_path), 3600);
+    if (error || !data) return setErr(error?.message || "Could not load the answer photos.");
+    setThumbs((t) => {
+      const n = { ...t };
+      data.forEach((d, i) => { if (d.signedUrl) n[imgs[i].id] = d.signedUrl; });
+      return n;
+    });
   }
 
   /* ---------- wizard ---------- */
@@ -301,20 +330,46 @@ export default function TeacherForm() {
       {note && <p className="wztoast">{note}</p>}
       {err && <p className="sterr" onClick={() => setErr("")}>{err}</p>}
       {rows.length === 0 && <p className="wzhint center">Nothing for {fmtDay(day)} yet.</p>}
-      {rows.map((it, i) => (
-        <div key={it.id} className="wzitem">
+      {rows.map((it, i) => (<div key={it.id}>
+        <div className="wzitem">
           <div className="wzitemtxt">
             <b>{i + 1}. {it.subject || "(no subject)"}</b>
             <small>{it.chapter}</small>
             <span className={"stbadge st-" + (it.status || "").toLowerCase().replace(/ /g, "-")}>{it.status}</span>
             {it.status_date && <small>Date: {it.status_date}</small>}
+            {it.kind === "homework" && (
+              <button type="button" className={"stbtn small ansbtn" + (answersOf(it.id).length ? " has" : "")}
+                onClick={() => toggleAnswers(it)} aria-expanded={openAns === it.id}>
+                📥 Student answers ({answersOf(it.id).length}) {openAns === it.id ? "▲" : "▼"}
+              </button>
+            )}
           </div>
           <div className="wzitemact">
             <button className="stbtn small" onClick={() => startEdit(it)}>Edit</button>
             <button className="stbtn small danger" onClick={() => removeItem(it)}>Delete</button>
           </div>
         </div>
-      ))}
+        {openAns === it.id && (
+          <div className="anspanel">
+            {answersOf(it.id).length === 0 && <p className="wzhint">{student.name} has not uploaded any answers yet.</p>}
+            {answersOf(it.id).map((f) => (
+              <div key={f.id} className="ansfile">
+                {isImg(f.file_name) && thumbs[f.id] ? (
+                  <a href={thumbs[f.id]} target="_blank" rel="noopener noreferrer">
+                    <img src={thumbs[f.id]} alt={f.file_name} className="ansimg" />
+                  </a>
+                ) : (
+                  <button type="button" className="stlink"
+                    onClick={async () => { const m = await openStored(supabase, f.file_path); if (m) setErr(m); }}>
+                    📄 {f.file_name}
+                  </button>
+                )}
+                {f.created_at && <small>Uploaded {new Date(f.created_at).toLocaleString()}</small>}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>))}
     </Screen>
   );
 }
