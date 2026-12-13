@@ -2,12 +2,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { studentEmail, studentIdFromEmail } from "@/lib/studentAuth";
+import { PIN_LENGTH } from "@/lib/studentAuth";
 import { Screen } from "@/components/WizardShell";
 
 type Step = "role" | "t-login" | "t-pick" | "s-list" | "s-pin";
 type Person = { id: string; name: string };
-type Me = { uid: string; email: string; studentId: string | null; studentName: string };
+type Me = { uid: string; email: string };
 
 export default function Login() {
   const supabase = useMemo(() => createClient(), []);
@@ -29,18 +29,16 @@ export default function Login() {
   useEffect(() => {
     (async () => {
       const { data: { user } } = await supabase.auth.getUser();
-      if (user) {
-        const sid = studentIdFromEmail(user.email);
-        let name = "";
-        if (sid) {
-          const r = await supabase.from("students").select("name").eq("id", sid).maybeSingle();
-          name = (r.data as any)?.name ?? "";
-        }
-        setMe({ uid: user.id, email: user.email ?? "", studentId: sid, studentName: name });
-      }
+      if (user && (user as any).is_anonymous) {
+        // a student session: go straight to the student's screen
+        const l = await supabase.from("student_links").select("student_id").limit(1).maybeSingle();
+        const sid = (l.data as any)?.student_id as string | undefined;
+        if (sid) { router.replace(`/students/${sid}/student`); return; }
+        await supabase.auth.signOut();
+      } else if (user) setMe({ uid: user.id, email: user.email ?? "" });
       setReady(true);
     })();
-  }, [supabase]);
+  }, [supabase, router]);
 
   /* ---------- teacher ---------- */
   async function loadMine(uid: string) {
@@ -50,7 +48,7 @@ export default function Login() {
   }
   async function chooseTeacher() {
     setErr(""); setInfo("");
-    if (me && !me.studentId) { await loadMine(me.uid); setStep("t-pick"); } else setStep("t-login");
+    if (me) { await loadMine(me.uid); setStep("t-pick"); } else setStep("t-login");
   }
   async function teacherSubmit(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setErr(""); setInfo("");
@@ -59,13 +57,13 @@ export default function Login() {
       setBusy(false);
       if (r.error) return setErr(r.error.message);
       if (!r.data.session) return setInfo("Account created. Please confirm it from your email, then sign in.");
-      setMe({ uid: r.data.session.user.id, email, studentId: null, studentName: "" });
+      setMe({ uid: r.data.session.user.id, email });
       await loadMine(r.data.session.user.id); setStep("t-pick"); return;
     }
     const r = await supabase.auth.signInWithPassword({ email, password });
     setBusy(false);
     if (r.error) return setErr(r.error.message);
-    setMe({ uid: r.data.user.id, email, studentId: null, studentName: "" });
+    setMe({ uid: r.data.user.id, email });
     await loadMine(r.data.user.id); setStep("t-pick");
   }
 
@@ -76,20 +74,40 @@ export default function Login() {
     if (r.error) setErr(r.error.message);
     setNames((r.data as any as Person[]) ?? []);
   }
+  async function pickName(n: Person) {
+    setBusy(true); setErr("");
+    const { data: { user } } = await supabase.auth.getUser();
+    if (user) await supabase.auth.signOut(); // start a fresh guest session for this student
+    const fn = (supabase.auth as any).signInAnonymously;
+    const r = fn ? await fn.call(supabase.auth) : { error: { message: "Please update @supabase/supabase-js (anonymous sign-in missing)." } };
+    setBusy(false);
+    if (r.error) {
+      setErr(/anonymous/i.test(r.error.message)
+        ? "Student login is not switched on yet. Teacher: in Supabase open Authentication, Sign In / Providers, and turn on “Allow anonymous sign-ins”."
+        : r.error.message);
+      return;
+    }
+    setMe(null); setSel(n); setPin(""); setStep("s-pin");
+  }
   const submitPin = useCallback(async (p: string) => {
     if (!sel) return;
     setBusy(true); setErr("");
-    const r = await supabase.auth.signInWithPassword({ email: studentEmail(sel.id), password: p });
+    const r = await supabase.rpc("claim_student", { p_student: sel.id, p_pin: p });
     setBusy(false);
-    if (r.error) { setPin(""); setErr(/rate|too many/i.test(r.error.message) ? "Too many tries. Please wait a minute." : "That PIN is not right. Try again."); return; }
-    router.push(`/students/${sel.id}/student`);
+    if (r.error) { setPin(""); return setErr(r.error.message); }
+    const res = r.data as string;
+    if (res === "ok") { router.push(`/students/${sel.id}/student`); return; }
+    setPin("");
+    setErr(res === "locked" ? "Too many wrong tries. Please wait 5 minutes."
+      : res === "nopin" ? "Ask your teacher to set a PIN for you."
+      : "That PIN is not right. Try again.");
   }, [sel, supabase, router]);
   const press = useCallback((d: string) => {
     if (busy) return;
     setErr("");
-    const n = (pin + d).slice(0, 6);
+    const n = (pin + d).slice(0, PIN_LENGTH);
     setPin(n);
-    if (n.length === 6) submitPin(n);
+    if (n.length === PIN_LENGTH) submitPin(n);
   }, [busy, pin, submitPin]);
 
   useEffect(() => {
@@ -118,27 +136,20 @@ export default function Login() {
 
   if (!ready) return <main className="wzwrap"><p>Loading…</p></main>;
 
-  /* 1. who are you? */
   if (step === "role") return (
     <Screen top={top("Who is logging in?")}
       bottom={me ? <button type="button" className="wzbtn ghost" onClick={signOut}>Sign out</button> : undefined}>
       <div className="wzcenter lgrole">
         <button className="lgbigbtn" onClick={chooseTeacher}>
-          <span className="ico">👩‍🏫</span><span>I am a Teacher<small>{me && !me.studentId ? `Continue as ${me.email}` : "Sign in with email"}</small></span>
+          <span className="ico">👩‍🏫</span><span>I am a Teacher<small>{me ? `Continue as ${me.email}` : "Sign in with email"}</small></span>
         </button>
         <button className="lgbigbtn" onClick={chooseStudent}>
-          <span className="ico">🎓</span><span>I am a Student<small>Choose your name, then your PIN</small></span>
+          <span className="ico">🎓</span><span>I am a Student<small>Tap your name, then your PIN</small></span>
         </button>
-        {me?.studentId && (
-          <button className="stbtn" onClick={() => router.push(`/students/${me.studentId}/student`)}>
-            Continue as {me.studentName || "student"} →
-          </button>
-        )}
       </div>
     </Screen>
   );
 
-  /* 2a. teacher signs in */
   if (step === "t-login") return (
     <Screen top={top(mode === "in" ? "Teacher sign in" : "New teacher account")} bottom={backTo("role")}>
       <form className="wzcenter" onSubmit={teacherSubmit}>
@@ -162,7 +173,6 @@ export default function Login() {
     </Screen>
   );
 
-  /* 3a. teacher picks a student */
   if (step === "t-pick") return (
     <Screen top={top("Choose a student")}
       bottom={<>
@@ -183,27 +193,26 @@ export default function Login() {
     </Screen>
   );
 
-  /* 2b. student picks their name */
   if (step === "s-list") return (
     <Screen top={top("Tap your name")} bottom={backTo("role")}>
       <div className="wzcenter">
         <div className="lgnames">
           {names.map((n) => (
-            <button key={n.id} className="lgname" onClick={() => { setSel(n); setPin(""); setErr(""); setStep("s-pin"); }}>{n.name}</button>
+            <button key={n.id} className="lgname" disabled={busy} onClick={() => pickName(n)}>{n.name}</button>
           ))}
         </div>
-        {names.length === 0 && <p className="wzhint center">No students found. Ask your teacher to add you.</p>}
+        {names.length === 0 && !err && <p className="wzhint center">No students found. Ask your teacher to add you and set a PIN.</p>}
+        {busy && <p className="wzhint center">One moment…</p>}
         {err && <p className="sterr">{err}</p>}
       </div>
     </Screen>
   );
 
-  /* 3b. student types the PIN */
   return (
     <Screen top={top(sel ? `Hello ${sel.name}` : "PIN")} bottom={backTo("s-list", "← Not me")}>
       <div className="wzcenter lgwho">
-        <p className="wzhint center">Type your 6-digit PIN</p>
-        <div className="lgdots">{Array.from({ length: 6 }, (_, i) => <i key={i} className={i < pin.length ? "on" : ""} />)}</div>
+        <p className="wzhint center">Type your {PIN_LENGTH}-digit PIN</p>
+        <div className="lgdots">{Array.from({ length: PIN_LENGTH }, (_, i) => <i key={i} className={i < pin.length ? "on" : ""} />)}</div>
         {err && <p className="sterr center">{err}</p>}
         <div className="lgkeys">
           {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => <button key={d} onClick={() => press(d)}>{d}</button>)}

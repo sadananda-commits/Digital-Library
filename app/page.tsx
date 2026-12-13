@@ -44,9 +44,7 @@ export default function Home() {
   async function refresh() {
     const { data: { user } } = await supabase.auth.getUser();
     setUser(user?.email ?? null); setUid(user?.id ?? null);
-    if (!user) { window.location.replace("/login"); return; }
-    const stu = user.email?.match(/^s-([0-9a-f-]{36})@/i);
-    if (stu) { window.location.replace(`/students/${stu[1]}/student`); return; }
+    if (!user || (user as any).is_anonymous) { window.location.replace("/login"); return; }
     const { data, error } = await supabase.from("books").select("id,title,file_path,file_type,cover_path,pages,owner_id,visibility,created_at").order("created_at", { ascending: false });
     if (error) { setMessage(error.message); return; }
     const list = (data ?? []) as Book[];

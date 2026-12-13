@@ -1,14 +1,15 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { createStudentAccount, validPin } from "@/lib/studentAuth";
+import { PIN_LENGTH, validPin } from "@/lib/studentAuth";
 
-type Student = { id: string; teacher_id: string; name: string; student_user_id: string | null };
+type Student = { id: string; teacher_id: string; name: string };
 
 export default function StudentsPage() {
   const supabase = useMemo(() => createClient(), []);
   const [uid, setUid] = useState("");
   const [list, setList] = useState<Student[]>([]);
+  const [withPin, setWithPin] = useState<Set<string>>(new Set());
   const [name, setName] = useState("");
   const [pin, setPin] = useState("");
   const [msg, setMsg] = useState("");
@@ -18,50 +19,44 @@ export default function StudentsPage() {
   async function load() {
     const { data: u } = await supabase.auth.getUser();
     if (!u.user) { setReady(true); return; }
+    if ((u.user as any).is_anonymous) { window.location.replace("/login"); return; }
     setUid(u.user.id);
-    const { data, error } = await supabase.from("students").select("id,teacher_id,name,student_user_id").order("name");
+    const { data, error } = await supabase.from("students").select("id,teacher_id,name").order("name");
     if (error) setMsg(error.message);
     setList((data as any as Student[]) ?? []);
+    const p = await supabase.rpc("login_students");
+    setWithPin(new Set(((p.data as any[]) ?? []).map((x) => x.id as string)));
     setReady(true);
   }
   useEffect(() => { load(); /* eslint-disable-next-line */ }, []);
 
+  async function savePin(id: string, p: string) {
+    const { error } = await supabase.rpc("teacher_set_student_pin", { p_student: id, p_pin: p });
+    return error?.message ?? null;
+  }
+
   async function add() {
     setMsg("");
     if (!name.trim()) return setMsg("Enter the student's name.");
-    if (!validPin(pin)) return setMsg("The PIN must be exactly 6 digits.");
+    if (!validPin(pin)) return setMsg(`The PIN must be exactly ${PIN_LENGTH} digits.`);
     setBusy(true);
-    const id = crypto.randomUUID();
-    const r = await createStudentAccount(id, pin);
-    if ("error" in r) { setBusy(false); return setMsg(r.error); }
-    const { error } = await supabase.from("students").insert({
-      id, teacher_id: uid, name: name.trim(), student_email: r.email, student_user_id: r.userId,
-    });
+    const { data, error } = await supabase.from("students")
+      .insert({ teacher_id: uid, name: name.trim() }).select("id").single();
+    if (error || !data) { setBusy(false); return setMsg(error?.message || "Could not add the student."); }
+    const e2 = await savePin((data as any).id, pin);
     setBusy(false);
-    if (error) return setMsg(error.message);
-    setName(""); setPin(""); load();
+    if (e2) setMsg("Student added, but the PIN was not saved: " + e2);
+    else { setName(""); setPin(""); }
+    load();
   }
 
-  async function setPinLogin(s: Student) {
-    const p = window.prompt(`Choose a 6-digit PIN for ${s.name}`);
+  async function changePin(s: Student) {
+    const p = window.prompt(`New ${PIN_LENGTH}-digit PIN for ${s.name}`);
     if (p === null) return;
-    if (!validPin(p)) return setMsg("The PIN must be exactly 6 digits.");
-    setBusy(true); setMsg("");
-    const r = await createStudentAccount(s.id, p);
-    if ("error" in r) { setBusy(false); return setMsg(r.error); }
-    const { error } = await supabase.from("students")
-      .update({ student_email: r.email, student_user_id: r.userId }).eq("id", s.id);
-    setBusy(false);
-    if (error) return setMsg(error.message);
-    setMsg(`${s.name} can now log in with the PIN.`); load();
-  }
-
-  async function resetPin(s: Student) {
-    const p = window.prompt(`New 6-digit PIN for ${s.name}`);
-    if (p === null) return;
-    if (!validPin(p)) return setMsg("The PIN must be exactly 6 digits.");
-    const { error } = await supabase.rpc("teacher_reset_student_pin", { p_student: s.id, p_pin: p });
-    setMsg(error ? error.message : `New PIN saved for ${s.name}.`);
+    if (!validPin(p)) return setMsg(`The PIN must be exactly ${PIN_LENGTH} digits.`);
+    const e = await savePin(s.id, p);
+    setMsg(e ?? `PIN saved for ${s.name}.`);
+    load();
   }
 
   async function remove(s: Student) {
@@ -90,22 +85,20 @@ export default function StudentsPage() {
 
       <div className="stadd">
         <input className="stinput" placeholder="Student name" value={name} onChange={(e) => setName(e.target.value)} />
-        <input className="stinput" placeholder="6-digit PIN" inputMode="numeric" maxLength={6} value={pin}
+        <input className="stinput" placeholder={`${PIN_LENGTH}-digit PIN`} inputMode="numeric" maxLength={PIN_LENGTH} value={pin}
           onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} />
         <button className="stbtn" disabled={busy} onClick={add}>{busy ? "Adding…" : "+ Add student"}</button>
       </div>
-      <p className="wzhint">The student picks their name on the login screen and types this PIN.</p>
+      <p className="wzhint">The student taps their name on the login screen and types this PIN.</p>
 
       {mine.length > 0 && <h3>My students</h3>}
       <div className="stgrid">
         {mine.map((s) => (
           <div key={s.id} className="stcard">
             <a href={`/students/${s.id}`}><strong>{s.name}</strong>
-              <small>{s.student_user_id ? "PIN login ✓" : "no PIN login yet"}</small></a>
+              <small>{withPin.has(s.id) ? "PIN set ✓" : "no PIN yet"}</small></a>
             <div className="stcardact">
-              {s.student_user_id
-                ? <button className="stbtn small" onClick={() => resetPin(s)}>Reset PIN</button>
-                : <button className="stbtn small" disabled={busy} onClick={() => setPinLogin(s)}>Set PIN</button>}
+              <button className="stbtn small" onClick={() => changePin(s)}>{withPin.has(s.id) ? "Change PIN" : "Set PIN"}</button>
               <button className="stx" aria-label="Delete student" title="Delete student" onClick={() => remove(s)}>🗑</button>
             </div>
           </div>
