@@ -4,15 +4,17 @@ import { useParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { BUCKET, STATUSES, addDays, fmtDay, iso, openStored, uploadFiles } from "@/lib/schedule";
 import type { Item, SFile } from "@/components/ScheduleTable";
-import WizardShell from "@/components/WizardShell";
+import WizardShell, { Screen } from "@/components/WizardShell";
 import AttachBox from "@/components/AttachBox";
 
 type Student = { id: string; teacher_id: string; name: string };
+type SC = { subject: string; chapter: string };
 type Draft = {
   id?: string; kind: Item["kind"]; subject: string; chapter: string;
   description: string; link: string; status: string; status_date: string;
 };
-const LAST = 7; // steps 0..7
+const NEW = "__new__";
+const LAST = 6; // steps 0..6
 
 export default function TeacherForm() {
   const { id: sid } = useParams<{ id: string }>();
@@ -21,8 +23,12 @@ export default function TeacherForm() {
   const [student, setStudent] = useState<Student | null>(null);
   const [day, setDay] = useState(iso(new Date()));
   const [items, setItems] = useState<Item[]>([]);
+  const [sc, setSc] = useState<SC[]>([]);
+  const [tab, setTab] = useState<Item["kind"]>("homework");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [step, setStep] = useState(0);
+  const [subjMode, setSubjMode] = useState<"pick" | "new">("pick");
+  const [chapMode, setChapMode] = useState<"pick" | "new">("pick");
   const [existing, setExisting] = useState<SFile[]>([]);
   const [pending, setPending] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
@@ -41,18 +47,28 @@ export default function TeacherForm() {
       .order("position").order("created_at");
     if (it.error) setErr(it.error.message);
     setItems((it.data as any as Item[]) ?? []);
+    const list = await supabase.from("subject_chapters").select("subject,chapter")
+      .eq("teacher_id", u.user.id).order("subject").order("chapter");
+    setSc(list.error ? [] : ((list.data as any as SC[]) ?? []));
     setReady(true);
   }, [supabase, sid, day]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { if (!note) return; const t = setTimeout(() => setNote(""), 3000); return () => clearTimeout(t); }, [note]);
 
+  const subjects = useMemo(() => Array.from(new Set(sc.map((x) => x.subject))), [sc]);
+  const chaptersOf = useCallback(
+    (s: string) => sc.filter((x) => x.subject === s && x.chapter).map((x) => x.chapter), [sc]);
+
   /* ---------- start / cancel ---------- */
   function startNew(kind: Item["kind"]) {
     setErr(""); setExisting([]); setPending([]); setStep(0);
+    setSubjMode(subjects.length ? "pick" : "new"); setChapMode("pick");
     setDraft({ kind, subject: "", chapter: "", description: "", link: "", status: "Assigned", status_date: "" });
   }
   async function startEdit(it: Item) {
     setErr(""); setPending([]); setStep(0);
+    setSubjMode(!it.subject || subjects.includes(it.subject) ? "pick" : "new");
+    setChapMode(!it.chapter || chaptersOf(it.subject).includes(it.chapter) ? "pick" : "new");
     setDraft({
       id: it.id, kind: it.kind, subject: it.subject, chapter: it.chapter, description: it.description,
       link: it.link ?? "", status: it.status ?? "Not Assigned", status_date: it.status_date ?? "",
@@ -81,17 +97,38 @@ export default function TeacherForm() {
 
   /* ---------- wizard ---------- */
   function set<K extends keyof Draft>(k: K, v: Draft[K]) { setDraft((d) => (d ? { ...d, [k]: v } : d)); }
+  function pickSubject(v: string) {
+    if (v === NEW) { setSubjMode("new"); setChapMode("new"); setDraft((d) => d && { ...d, subject: "", chapter: "" }); }
+    else { setChapMode("pick"); setDraft((d) => d && { ...d, subject: v, chapter: "" }); }
+  }
+  function pickChapter(v: string) {
+    if (v === NEW) { setChapMode("new"); set("chapter", ""); } else set("chapter", v);
+  }
 
   function next() {
     if (!draft) return;
     setErr("");
-    if (step === 0 && !draft.subject.trim()) return setErr("Please type the subject.");
-    if (step === 3 && draft.link.trim() && !/^https?:\/\//i.test(draft.link.trim()))
+    if (step === 0) {
+      let s = draft.subject.trim(), c = draft.chapter.trim();
+      if (!s) return setErr("Please choose or type the subject.");
+      const sameS = sc.find((x) => x.subject.toLowerCase() === s.toLowerCase());
+      if (sameS) s = sameS.subject; // reuse the saved spelling
+      const sameC = sc.find((x) => x.subject === s && x.chapter && x.chapter.toLowerCase() === c.toLowerCase());
+      if (sameC) c = sameC.chapter;
+      setDraft({ ...draft, subject: s, chapter: c });
+    }
+    if (step === 2 && draft.link.trim() && !/^https?:\/\//i.test(draft.link.trim()))
       return setErr("The link must start with http:// or https://");
     if (step < LAST) setStep(step + 1); else save();
   }
   function back() { setErr(""); if (step === 0) cancel(); else setStep(step - 1); }
   const enter = (e: React.KeyboardEvent) => { if (e.key === "Enter") { e.preventDefault(); next(); } };
+
+  async function remember(subject: string, chapter: string) {
+    if (sc.some((x) => x.subject === subject && x.chapter === chapter)) return;
+    const { error } = await supabase.from("subject_chapters").insert({ teacher_id: uid, subject, chapter });
+    if (error && error.code !== "23505") setErr("Saved, but the subject list could not be updated: " + error.message);
+  }
 
   async function save() {
     if (!draft) return;
@@ -105,12 +142,13 @@ export default function TeacherForm() {
       const { error } = await supabase.from("schedule_items").update(row).eq("id", itemId);
       if (error) { setBusy(false); return setErr(error.message); }
     } else {
-      const n = items.filter((i) => i.kind === draft.kind).length;
+      // the database assigns the next serial position (1, 2, 3 ...) on its own
       const { data, error } = await supabase.from("schedule_items")
-        .insert({ student_id: sid, kind: draft.kind, day, position: n, ...row }).select("id").single();
+        .insert({ student_id: sid, kind: draft.kind, day, ...row }).select("id").single();
       if (error || !data) { setBusy(false); return setErr(error?.message || "Could not save."); }
       itemId = (data as any).id as string;
     }
+    await remember(row.subject, row.chapter);
     let msg = "Saved ✓";
     if (pending.length) {
       const errs = await uploadFiles(supabase, { sid, itemId: itemId!, uid, role: "teacher", files: pending });
@@ -126,75 +164,106 @@ export default function TeacherForm() {
   if (student.teacher_id !== uid)
     return <main className="wzwrap"><p>This form is for the teacher only.</p><a href={`/students/${sid}/student`}>Open the Student form</a></main>;
 
-  /* wizard */
   if (draft) {
     const kindName = draft.kind === "class" ? "Class" : "Homework";
     const emptyAttach = existing.length === 0 && pending.length === 0;
     const skipOr = (empty: boolean) => (empty ? "Skip →" : "Next →");
+    const chapters = chaptersOf(draft.subject.trim());
+    const chapterAsText = chapMode === "new" || subjMode === "new" || chapters.length === 0;
     const rows: [string, string, number][] = [
-      ["Subject", draft.subject, 0], ["Chapter", draft.chapter, 1], ["Short description", draft.description, 2],
-      ["Link", draft.link, 3],
-      ["Attachment", [...existing.map((f) => f.file_name), ...pending.map((f) => f.name)].join(", "), 4],
-      ["Status", draft.status, 5], ["Date", draft.status_date, 6],
+      ["Subject", draft.subject, 0], ["Chapter", draft.chapter, 0], ["Description", draft.description, 1],
+      ["Link", draft.link, 2],
+      ["Attachment", [...existing.map((f) => f.file_name), ...pending.map((f) => f.name)].join(", "), 3],
+      ["Status", draft.status, 4], ["Date", draft.status_date, 5],
     ];
     const nextLabel = step === LAST ? "✓ Save" :
-      step === 1 ? skipOr(!draft.chapter.trim()) : step === 2 ? skipOr(!draft.description.trim()) :
-      step === 3 ? skipOr(!draft.link.trim()) : step === 4 ? skipOr(emptyAttach) :
-      step === 6 ? skipOr(!draft.status_date) : "Next →";
+      step === 1 ? skipOr(!draft.description.trim()) : step === 2 ? skipOr(!draft.link.trim()) :
+      step === 3 ? skipOr(emptyAttach) : step === 5 ? skipOr(!draft.status_date) : "Next →";
     return (
       <WizardShell
         title={`${student.name} · ${kindName} · ${fmtDay(day)}${draft.id ? " · editing" : ""}`}
         step={step + 1} total={LAST + 1} onBack={back} backLabel={step === 0 ? "✕ Cancel" : "← Back"}
         onNext={next} nextLabel={nextLabel} busy={busy}>
         {step === 0 && (<>
-          <h2 className="wzq">What is the subject?</h2>
-          <input className="wzin" autoFocus value={draft.subject} placeholder="e.g. Science"
-            onChange={(e) => set("subject", e.target.value)} onKeyDown={enter} />
+          <h2 className="wzq">Subject and chapter</h2>
+          <label className="wzlab">Subject</label>
+          {subjMode === "pick" ? (
+            <select className="wzin" value={draft.subject} onChange={(e) => pickSubject(e.target.value)}>
+              <option value="">Select subject…</option>
+              {subjects.map((s) => <option key={s} value={s}>{s}</option>)}
+              <option value={NEW}>➕ Add new subject…</option>
+            </select>
+          ) : (
+            <div className="wzinline">
+              <input className="wzin" autoFocus placeholder="New subject, e.g. Science" value={draft.subject}
+                onChange={(e) => set("subject", e.target.value)} />
+              {subjects.length > 0 && (
+                <button type="button" className="stbtn small"
+                  onClick={() => { setSubjMode("pick"); setChapMode("pick"); setDraft({ ...draft, subject: "", chapter: "" }); }}>
+                  List
+                </button>
+              )}
+            </div>
+          )}
+          {draft.subject.trim() !== "" && (<>
+            <label className="wzlab">Chapter <small>(optional)</small></label>
+            {chapterAsText ? (
+              <div className="wzinline">
+                <input className="wzin" placeholder="New chapter, e.g. Chapter 3 – Light" value={draft.chapter}
+                  onChange={(e) => set("chapter", e.target.value)} />
+                {subjMode === "pick" && chapters.length > 0 && (
+                  <button type="button" className="stbtn small"
+                    onClick={() => { setChapMode("pick"); set("chapter", ""); }}>List</button>
+                )}
+              </div>
+            ) : (
+              <select className="wzin" value={draft.chapter} onChange={(e) => pickChapter(e.target.value)}>
+                <option value="">No chapter</option>
+                {chapters.map((c) => <option key={c} value={c}>{c}</option>)}
+                <option value={NEW}>➕ Add new chapter…</option>
+              </select>
+            )}
+          </>)}
         </>)}
         {step === 1 && (<>
-          <h2 className="wzq">Which chapter?</h2>
-          <input className="wzin" autoFocus value={draft.chapter} placeholder="e.g. Chapter 3 – Light"
-            onChange={(e) => set("chapter", e.target.value)} onKeyDown={enter} />
-        </>)}
-        {step === 2 && (<>
           <h2 className="wzq">Short description</h2>
           <textarea className="wzin" autoFocus value={draft.description}
             placeholder={draft.kind === "class" ? "What will be covered?" : "What should the student do?"}
             onChange={(e) => set("description", e.target.value)} />
         </>)}
-        {step === 3 && (<>
+        {step === 2 && (<>
           <h2 className="wzq">Any link?</h2>
           <input className="wzin" autoFocus inputMode="url" value={draft.link} placeholder="https://…"
             onChange={(e) => set("link", e.target.value)} onKeyDown={enter} />
           <p className="wzhint">Optional. For example a video or quiz page.</p>
         </>)}
-        {step === 4 && (<>
+        {step === 3 && (<>
           <h2 className="wzq">{draft.kind === "homework" ? "Attach the questions" : "Attach a file"}</h2>
           <AttachBox existing={existing} pending={pending} uid={uid} isTeacher
             onAdd={(f) => setPending((x) => [...x, ...f])}
             onRemovePending={(i) => setPending((x) => x.filter((_, j) => j !== i))}
             onRemoveExisting={removeExisting}
             onOpen={async (f) => { const m = await openStored(supabase, f.file_path); if (m) setErr(m); }} />
-          <p className="wzhint">Optional. Take a photo or choose a file, then press Next.</p>
+          <p className="wzhint">Optional. Take a photo or choose a file.</p>
         </>)}
-        {step === 5 && (<>
+        {step === 4 && (<>
           <h2 className="wzq">What is the status?</h2>
           {STATUSES.map((s) => (
             <button key={s} type="button" className={"wzopt" + (draft.status === s ? " on" : "")}
               onClick={() => set("status", s)}>{s}</button>
           ))}
         </>)}
-        {step === 6 && (<>
+        {step === 5 && (<>
           <h2 className="wzq">Date</h2>
           <input className="wzin" type="date" value={draft.status_date}
             onChange={(e) => set("status_date", e.target.value)} onKeyDown={enter} />
           <p className="wzhint">Optional, for example the due date.</p>
         </>)}
-        {step === 7 && (<>
+        {step === 6 && (<>
           <h2 className="wzq">Check and save</h2>
           {rows.map(([label, val, idx]) => (
             <div key={label} className="wzrev">
-              <div><small>{label}</small><div>{val || <i>—</i>}</div></div>
+              <div className="wzrevtxt"><small>{label}</small><div className="wzclamp">{val || <i>—</i>}</div></div>
               <button type="button" className="stbtn small" onClick={() => setStep(idx)}>Edit</button>
             </div>
           ))}
@@ -204,48 +273,45 @@ export default function TeacherForm() {
     );
   }
 
-  /* home: choose the day, see entries, add / edit / delete */
-  const group = (kind: Item["kind"], title: string) => {
-    const rows = items.filter((i) => i.kind === kind);
-    return (
-      <section className="wzsec">
-        <div className="wzsechead"><h3>{title}</h3>
-          <button className="stbtn" onClick={() => startNew(kind)}>+ Add {kind === "class" ? "class" : "homework"}</button></div>
-        {rows.length === 0 && <p className="wzhint">Nothing yet.</p>}
-        {rows.map((it, i) => (
-          <div key={it.id} className="wzitem">
-            <div className="wzitemtxt">
-              <b>{i + 1}. {it.subject || "(no subject)"}</b>
-              <small>{it.chapter}</small>
-              <span className={"stbadge st-" + (it.status || "").toLowerCase().replace(/ /g, "-")}>{it.status}</span>
-              {it.status_date && <small>Date: {it.status_date}</small>}
-            </div>
-            <div className="wzitemact">
-              <button className="stbtn small" onClick={() => startEdit(it)}>Edit</button>
-              <button className="stbtn small danger" onClick={() => removeItem(it)}>Delete</button>
-            </div>
-          </div>
-        ))}
-      </section>
-    );
-  };
-
+  /* home: day, tabs, list, one big add button */
+  const rows = items.filter((i) => i.kind === tab);
+  const count = (k: Item["kind"]) => items.filter((i) => i.kind === k).length;
   return (
-    <main className="wzwrap home">
-      <div className="wzhead">
-        <a className="stbtn small" href={`/students/${sid}`}>← Table</a>
-        <b>{student.name} · Teacher form</b>
-      </div>
-      <div className="wzday">
-        <button className="stbtn" onClick={() => setDay(addDays(day, -1))} aria-label="Previous day">‹</button>
-        <input className="wzin" type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} />
-        <button className="stbtn" onClick={() => setDay(addDays(day, 1))} aria-label="Next day">›</button>
-      </div>
-      <p className="wzhint center">{fmtDay(day)}</p>
+    <Screen
+      top={<>
+        <div className="wzhead">
+          <a className="stbtn small" href={`/students/${sid}`}>← Table</a>
+          <b>{student.name} · Teacher</b>
+        </div>
+        <div className="wzday">
+          <button className="stbtn" onClick={() => setDay(addDays(day, -1))} aria-label="Previous day">‹</button>
+          <input className="wzin" type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} />
+          <button className="stbtn" onClick={() => setDay(addDays(day, 1))} aria-label="Next day">›</button>
+        </div>
+        <div className="wztabs">
+          <button className={tab === "class" ? "on" : ""} onClick={() => setTab("class")}>Class ({count("class")})</button>
+          <button className={tab === "homework" ? "on" : ""} onClick={() => setTab("homework")}>Homework ({count("homework")})</button>
+        </div>
+      </>}
+      bottom={<button className="wzbtn" style={{ maxWidth: "none" }} onClick={() => startNew(tab)}>
+        + Add {tab === "class" ? "class" : "homework"}</button>}>
       {note && <p className="wztoast">{note}</p>}
       {err && <p className="sterr" onClick={() => setErr("")}>{err}</p>}
-      {group("class", "Class")}
-      {group("homework", "Homework")}
-    </main>
+      {rows.length === 0 && <p className="wzhint center">Nothing for {fmtDay(day)} yet.</p>}
+      {rows.map((it, i) => (
+        <div key={it.id} className="wzitem">
+          <div className="wzitemtxt">
+            <b>{i + 1}. {it.subject || "(no subject)"}</b>
+            <small>{it.chapter}</small>
+            <span className={"stbadge st-" + (it.status || "").toLowerCase().replace(/ /g, "-")}>{it.status}</span>
+            {it.status_date && <small>Date: {it.status_date}</small>}
+          </div>
+          <div className="wzitemact">
+            <button className="stbtn small" onClick={() => startEdit(it)}>Edit</button>
+            <button className="stbtn small danger" onClick={() => removeItem(it)}>Delete</button>
+          </div>
+        </div>
+      ))}
+    </Screen>
   );
 }

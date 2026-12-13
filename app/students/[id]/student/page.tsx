@@ -4,7 +4,7 @@ import { useParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { BUCKET, addDays, fmtDay, iso, openStored, uploadFiles } from "@/lib/schedule";
 import type { Item, SFile } from "@/components/ScheduleTable";
-import WizardShell from "@/components/WizardShell";
+import WizardShell, { Screen } from "@/components/WizardShell";
 import AttachBox from "@/components/AttachBox";
 
 type Student = { id: string; teacher_id: string; name: string };
@@ -28,6 +28,7 @@ export default function StudentForm() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [note, setNote] = useState("");
+  const [tab, setTab] = useState<"homework" | "class">("homework");
   const [ready, setReady] = useState(false);
 
   const load = useCallback(async () => {
@@ -147,47 +148,45 @@ export default function StudentForm() {
 
   const homework = items.filter((i) => i.kind === "homework");
   const classes = items.filter((i) => i.kind === "class");
+  const rows = tab === "homework" ? homework : classes;
   return (
-    <main className="wzwrap home">
-      <div className="wzhead">
-        <a className="stbtn small" href={`/students/${sid}`}>← Table</a>
-        <b>{student.name} · Student form</b>
-      </div>
-      <div className="wzday">
-        <button className="stbtn" onClick={() => setDay(addDays(day, -1))} aria-label="Previous day">‹</button>
-        <input className="wzin" type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} />
-        <button className="stbtn" onClick={() => setDay(addDays(day, 1))} aria-label="Next day">›</button>
-      </div>
-      <p className="wzhint center">{fmtDay(day)}</p>
+    <Screen
+      top={<>
+        <div className="wzhead">
+          <a className="stbtn small" href={`/students/${sid}`}>← Table</a>
+          <b>{student.name} · Student</b>
+        </div>
+        <div className="wzday">
+          <button className="stbtn" onClick={() => setDay(addDays(day, -1))} aria-label="Previous day">‹</button>
+          <input className="wzin" type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} />
+          <button className="stbtn" onClick={() => setDay(addDays(day, 1))} aria-label="Next day">›</button>
+        </div>
+        <div className="wztabs">
+          <button className={tab === "homework" ? "on" : ""} onClick={() => setTab("homework")}>Homework ({homework.length})</button>
+          <button className={tab === "class" ? "on" : ""} onClick={() => setTab("class")}>Classes ({classes.length})</button>
+        </div>
+      </>}>
       {note && <p className="wztoast">{note}</p>}
       {err && <p className="sterr" onClick={() => setErr("")}>{err}</p>}
-      <section className="wzsec">
-        <h3>Homework</h3>
-        {homework.length === 0 && <p className="wzhint">No homework for this day.</p>}
-        {homework.map((it, i) => (
-          <button key={it.id} className="wzitem tap" onClick={() => start(it)}>
-            <div className="wzitemtxt">
-              <b>{i + 1}. {it.subject || "(no subject)"}</b>
-              <small>{it.chapter}</small>
-              <span className={"stbadge st-" + (it.status || "").toLowerCase().replace(/ /g, "-")}>{it.status}</span>
-            </div>
-            <span>Open ›</span>
-          </button>
-        ))}
-      </section>
-      {classes.length > 0 && (
-        <details className="wzsec">
-          <summary><b>Classes today ({classes.length})</b></summary>
-          {classes.map((it, i) => (
-            <div key={it.id} className="wzitem">
-              <div className="wzitemtxt">
-                <b>{i + 1}. {it.subject}</b><small>{it.chapter}</small><small>{it.description}</small>
-                {it.link && <a href={it.link} target="_blank" rel="noopener noreferrer">🔗 Open link</a>}
-              </div>
-            </div>
-          ))}
-        </details>
-      )}
-    </main>
+      {rows.length === 0 && <p className="wzhint center">Nothing for {fmtDay(day)}.</p>}
+      {tab === "homework" && homework.map((it, i) => (
+        <button key={it.id} className="wzitem tap" onClick={() => start(it)}>
+          <div className="wzitemtxt">
+            <b>{i + 1}. {it.subject || "(no subject)"}</b>
+            <small>{it.chapter}</small>
+            <span className={"stbadge st-" + (it.status || "").toLowerCase().replace(/ /g, "-")}>{it.status}</span>
+          </div>
+          <span>Open ›</span>
+        </button>
+      ))}
+      {tab === "class" && classes.map((it, i) => (
+        <div key={it.id} className="wzitem">
+          <div className="wzitemtxt">
+            <b>{i + 1}. {it.subject}</b><small>{it.chapter}</small><small>{it.description}</small>
+            {it.link && <a href={it.link} target="_blank" rel="noopener noreferrer">🔗 Open link</a>}
+          </div>
+        </div>
+      ))}
+    </Screen>
   );
 }

@@ -147,13 +147,13 @@ export default function ScheduleTable(p: Props) {
               const studentFiles = fs.filter((f) => f.role === "student");
               return (
                 <tr key={r.id}>
-                  <td>{i + 1}</td>
-                  <td>{field(r, "subject")}</td>
-                  <td>{field(r, "chapter")}</td>
-                  <td>{field(r, "description")}</td>
-                  <td>{field(r, "link")}</td>
-                  <td>{statusCell(r)}</td>
-                  <td>
+                  <td data-label="Serial no">{i + 1}</td>
+                  <td data-label="Subject">{field(r, "subject")}</td>
+                  <td data-label="Chapter">{field(r, "chapter")}</td>
+                  <td data-label="Short description">{field(r, "description")}</td>
+                  <td data-label="Link">{field(r, "link")}</td>
+                  <td data-label="Status / Date">{statusCell(r)}</td>
+                  <td data-label="Upload files">
                     {p.kind === "homework" ? (
                       <>
                         <div className="stgroup">Questions (from teacher)</div>

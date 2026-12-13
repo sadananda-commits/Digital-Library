@@ -1,27 +1,38 @@
 "use client";
 import type { ReactNode } from "react";
 
+/* Full-screen layout: fixed top, scrolling-only-if-needed middle, fixed bottom buttons */
+export function Screen({ top, children, bottom }: { top: ReactNode; children: ReactNode; bottom?: ReactNode }) {
+  return (
+    <div className="wzfull">
+      <div className="wztop">{top}</div>
+      <div className="wzbody">{children}</div>
+      {bottom && <div className="wznav">{bottom}</div>}
+    </div>
+  );
+}
+
 type Props = {
   title: string; step: number; total: number; children: ReactNode;
   onBack: () => void; backLabel?: string; onNext: () => void; nextLabel?: string; busy?: boolean;
 };
 
-/* One question per screen: progress bar, big content area, fixed Back / Next buttons */
+/* One question per screen with a progress bar and Back / Next */
 export default function WizardShell(p: Props) {
   return (
-    <div className="wzwrap">
-      <div className="wzcard">
+    <Screen
+      top={<>
         <div className="wzmeta">{p.title}</div>
         <div className="wzbar"><i style={{ width: `${(p.step / p.total) * 100}%` }} /></div>
         <div className="wzstep">Step {p.step} of {p.total}</div>
-        {p.children}
-      </div>
-      <div className="wznav">
+      </>}
+      bottom={<>
         <button type="button" className="wzbtn ghost" onClick={p.onBack} disabled={p.busy}>{p.backLabel ?? "← Back"}</button>
         <button type="button" className="wzbtn" onClick={p.onNext} disabled={p.busy}>
           {p.busy ? "Saving…" : p.nextLabel ?? "Next →"}
         </button>
-      </div>
-    </div>
+      </>}>
+      <div className="wzcenter">{p.children}</div>
+    </Screen>
   );
 }
