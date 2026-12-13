@@ -34,6 +34,7 @@ export default function StudentSchedule() {
   const [files, setFiles] = useState<SFile[]>([]);
   const [err, setErr] = useState("");
   const [ready, setReady] = useState(false);
+  const [note, setNote] = useState("");
 
   const isTeacher = !!student && student.teacher_id === uid;
 
@@ -63,6 +64,12 @@ export default function StudentSchedule() {
   }, [supabase, sid, view, day]);
 
   useEffect(() => { load(); }, [load]);
+
+  async function copyLink(path: string) {
+    const url = window.location.origin + path;
+    try { await navigator.clipboard.writeText(url); setNote("Link copied: " + url); }
+    catch { setNote("Copy this link: " + url); }
+  }
 
   /* ---------- navigation ---------- */
   function step(dir: 1 | -1) {
@@ -145,6 +152,16 @@ export default function StudentSchedule() {
         <a href="/students" className="stbtn" aria-label="Back to students">← Students</a>
         <h2>{student.name} — Study Schedule</h2>
       </div>
+
+      <div className="stlinks">
+        {isTeacher && (
+          <span>✏️ <a href={`/students/${sid}/teacher`}>Teacher form</a>{" "}
+            <button className="stbtn small" onClick={() => copyLink(`/students/${sid}/teacher`)}>Copy link</button></span>
+        )}
+        <span>🎓 <a href={`/students/${sid}/student`}>Student form</a>{" "}
+          <button className="stbtn small" onClick={() => copyLink(`/students/${sid}/student`)}>Copy link</button></span>
+      </div>
+      {note && <p className="stnote" onClick={() => setNote("")}>{note}</p>}
 
       <div className="stbar">
         <button className="stbtn" onClick={() => step(-1)} aria-label="Previous">‹</button>

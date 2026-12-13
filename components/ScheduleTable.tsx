@@ -1,9 +1,11 @@
 "use client";
 import { useRef, useState } from "react";
+import { STATUSES } from "@/lib/schedule";
 
 export type Item = {
   id: string; student_id: string; kind: "class" | "homework"; day: string;
   position: number; subject: string; chapter: string; description: string; link: string | null;
+  status: string; status_date: string | null;
 };
 export type SFile = {
   id: string; item_id: string; student_id: string; uploader_id: string;
@@ -89,6 +91,24 @@ export default function ScheduleTable(p: Props) {
     );
   }
 
+  function statusCell(r: Item) {
+    const cls = "stbadge st-" + (r.status || "").toLowerCase().replace(/ /g, "-");
+    if (!p.isTeacher)
+      return (<div><span className={cls}>{r.status}</span>{r.status_date && <div><small>Date: {r.status_date}</small></div>}</div>);
+    return (
+      <div>
+        <select className="stinput" aria-label="Status" defaultValue={r.status}
+          onChange={(e) => p.onSave(r.id, { status: e.target.value })}>
+          {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+        </select>
+        <label className="stdate">Date
+          <input type="date" className="stinput" defaultValue={r.status_date ?? ""}
+            onChange={(e) => p.onSave(r.id, { status_date: e.target.value || null })} />
+        </label>
+      </div>
+    );
+  }
+
   function fileLine(f: SFile) {
     return (
       <div key={f.id} className="stfile">
@@ -114,12 +134,12 @@ export default function ScheduleTable(p: Props) {
           <thead>
             <tr>
               <th>Serial no</th><th>Subject</th><th>Chapter</th>
-              <th>Short description</th><th>Link</th><th>Upload files</th>
+              <th>Short description</th><th>Link</th><th>Status / Date</th><th>Upload files</th>
             </tr>
           </thead>
           <tbody>
             {p.rows.length === 0 && (
-              <tr><td colSpan={6} className="stempty">Nothing planned.</td></tr>
+              <tr><td colSpan={7} className="stempty">Nothing planned.</td></tr>
             )}
             {p.rows.map((r, i) => {
               const fs = p.files.filter((f) => f.item_id === r.id);
@@ -132,6 +152,7 @@ export default function ScheduleTable(p: Props) {
                   <td>{field(r, "chapter")}</td>
                   <td>{field(r, "description")}</td>
                   <td>{field(r, "link")}</td>
+                  <td>{statusCell(r)}</td>
                   <td>
                     {p.kind === "homework" ? (
                       <>
