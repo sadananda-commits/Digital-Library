@@ -264,3 +264,19 @@ textarea.wzin{height:34dvh;min-height:110px;resize:none}
   .sttable td[data-label]::before{content:attr(data-label);display:block;font-size:.72em;text-transform:uppercase;color:var(--muted);margin-bottom:2px}
   .stlinks{flex-direction:column;gap:8px}
 }
+
+/* V13: simple login */
+.lgbrand{display:flex;align-items:center;gap:8px;font-size:1.05em}
+.lgrole{display:flex;flex-direction:column;gap:14px}
+.lgbigbtn{display:flex;align-items:center;gap:14px;width:100%;box-sizing:border-box;padding:clamp(16px,4dvh,26px) 18px;font:inherit;font-size:1.25em;border:2px solid var(--line);border-radius:16px;background:var(--cream);color:var(--ink);cursor:pointer;text-align:left}
+.lgbigbtn small{display:block;font-size:.62em;color:var(--muted);word-break:break-all}
+.lgbigbtn .ico{font-size:1.8em}
+.lgnames{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.lgname{padding:16px 8px;font:inherit;font-size:1.1em;border:2px solid var(--line);border-radius:14px;background:var(--cream);color:var(--ink);cursor:pointer;word-break:break-word}
+.lgdots{display:flex;gap:12px;justify-content:center;margin:12px 0}
+.lgdots i{width:16px;height:16px;border-radius:50%;border:2px solid var(--green)}
+.lgdots i.on{background:var(--green)}
+.lgkeys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:300px;margin:0 auto}
+.lgkeys button{padding:clamp(10px,2.6dvh,18px);font:inherit;font-size:1.4em;border:1px solid var(--line);border-radius:12px;background:var(--cream);color:var(--ink);cursor:pointer}
+.sterr.center{text-align:center}
+.stcardact{display:flex;align-items:center;gap:6px}

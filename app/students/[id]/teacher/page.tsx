@@ -157,9 +157,11 @@ export default function TeacherForm() {
     setBusy(false); cancel(); setNote(msg); load();
   }
 
+  async function signOut() { await supabase.auth.signOut(); window.location.href = "/login"; }
+
   /* ---------- screens ---------- */
   if (!ready) return <main className="wzwrap"><p>Loading…</p></main>;
-  if (!uid) return <main className="wzwrap"><p>Please sign in first, then open this link again. <a href="/">Go to sign in</a></p></main>;
+  if (!uid) return <main className="wzwrap"><p>Please sign in first, then open this link again. <a href="/login">Go to sign in</a></p></main>;
   if (!student) return <main className="wzwrap"><p className="sterr">{err}</p></main>;
   if (student.teacher_id !== uid)
     return <main className="wzwrap"><p>This form is for the teacher only.</p><a href={`/students/${sid}/student`}>Open the Student form</a></main>;
@@ -282,6 +284,7 @@ export default function TeacherForm() {
         <div className="wzhead">
           <a className="stbtn small" href={`/students/${sid}`}>← Table</a>
           <b>{student.name} · Teacher</b>
+          <button className="stbtn small" onClick={signOut}>Sign out</button>
         </div>
         <div className="wzday">
           <button className="stbtn" onClick={() => setDay(addDays(day, -1))} aria-label="Previous day">‹</button>

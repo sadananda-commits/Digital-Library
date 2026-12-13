@@ -81,9 +81,9 @@ export default function StudentSchedule() {
 
   /* ---------- row actions (teacher) ---------- */
   async function addRow(kind: Item["kind"]) {
-    const n = items.filter((i) => i.day === day && i.kind === kind).length;
+    // the database gives the next serial position automatically
     const { error } = await supabase.from("schedule_items")
-      .insert({ student_id: sid, kind, day, position: n });
+      .insert({ student_id: sid, kind, day });
     if (error) return setErr(error.message);
     load();
   }
@@ -134,7 +134,7 @@ export default function StudentSchedule() {
   }
 
   if (!ready) return <main className="stpage"><p>Loading…</p></main>;
-  if (!uid) return <main className="stpage"><p>Please sign in first. <a href="/">Go home</a></p></main>;
+  if (!uid) return <main className="stpage"><p>Please sign in first. <a href="/login">Go to sign in</a></p></main>;
   if (!student) return <main className="stpage"><p className="sterr">{err}</p><a href="/students">← Students</a></main>;
 
   const today = iso(new Date());
