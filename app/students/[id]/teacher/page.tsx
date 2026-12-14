@@ -237,7 +237,7 @@ export default function TeacherForm() {
     return (
       <WizardShell
         title={`${student.name} · ${kindName} · ${fmtDay(day)}${draft.id ? " · editing" : ""}`}
-        step={step + 1} total={LAST + 1} onBack={back} backLabel={step === 0 ? "✕ Cancel" : "← Back"}
+        libraryLink step={step + 1} total={LAST + 1} onBack={back} backLabel={step === 0 ? "✕ Cancel" : "← Back"}
         onNext={next} nextLabel={nextLabel} busy={busy}>
         {step === 0 && (<>
           <h2 className="wzq">Subject and chapter</h2>
@@ -336,6 +336,7 @@ export default function TeacherForm() {
       top={<>
         <div className="wzhead">
           <a className="stbtn small" href={`/students/${sid}`}>← Table</a>
+          <a className="stbtn small" href="/">📚 Library</a>
           <b>{student.name} · Teacher</b>
           <button className="stbtn small" onClick={signOut}>Sign out</button>
         </div>

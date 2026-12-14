@@ -15,6 +15,7 @@ export function Screen({ top, children, bottom }: { top: ReactNode; children: Re
 type Props = {
   title: string; step: number; total: number; children: ReactNode;
   onBack: () => void; backLabel?: string; onNext: () => void; nextLabel?: string; busy?: boolean;
+  libraryLink?: boolean; /* teachers only: guests cannot open the Library */
 };
 
 /* One question per screen with a progress bar and Back / Next */
@@ -22,6 +23,7 @@ export default function WizardShell(p: Props) {
   return (
     <Screen
       top={<>
+        {p.libraryLink && <a className="stbtn small wzlib" href="/">📚 Library</a>}
         <div className="wzmeta">{p.title}</div>
         <div className="wzbar"><i style={{ width: `${(p.step / p.total) * 100}%` }} /></div>
         <div className="wzstep">Step {p.step} of {p.total}</div>
