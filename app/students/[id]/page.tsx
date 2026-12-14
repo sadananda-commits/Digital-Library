@@ -150,6 +150,7 @@ export default function StudentSchedule() {
     <main className="stpage">
       <div className="sthead">
         <a href="/students" className="stbtn" aria-label="Back to students">← Students</a>
+        <a href="/" className="stbtn">📚 Library</a>
         <h2>{student.name} — Study Schedule</h2>
       </div>
 

@@ -1,6 +1,6 @@
 "use client";
-import { useRef, useState } from "react";
-import { STATUSES } from "@/lib/schedule";
+import { useRef, useState, type ChangeEvent } from "react";
+import { STATUSES, prepareFile } from "@/lib/schedule";
 
 export type Item = {
   id: string; student_id: string; kind: "class" | "homework"; day: string;
@@ -32,6 +32,20 @@ function UploadCell({ label, onSave }: { label: string; onSave: (files: File[]) 
   const [picked, setPicked] = useState<File[]>([]);
   const [state, setState] = useState<"" | "busy" | "done">("");
   const ref = useRef<HTMLInputElement>(null);
+  const cam = useRef<HTMLInputElement>(null);
+
+  async function addPhotos(e: ChangeEvent<HTMLInputElement>) {
+    const list = Array.from(e.target.files ?? []);
+    e.target.value = ""; // so the same camera can be used again straight away
+    if (!list.length) return;
+    const stamp = Date.now();
+    const photos = await Promise.all(list.map(async (f, i) => {
+      const small = await prepareFile(f); // shrink big phone photos
+      return new File([small], `photo-${stamp}-${i + 1}.jpg`, { type: small.type || "image/jpeg" });
+    }));
+    setPicked((old) => [...old, ...photos]);
+    setState("");
+  }
 
   async function save() {
     if (!picked.length) return;
@@ -39,17 +53,24 @@ function UploadCell({ label, onSave }: { label: string; onSave: (files: File[]) 
     await onSave(picked);
     setPicked([]);
     if (ref.current) ref.current.value = "";
+    if (cam.current) cam.current.value = "";
     setState("done");
     setTimeout(() => setState(""), 2500);
   }
 
   return (
     <div className="stup">
-      <label className="stbtn small stchoose">
-        Choose file
-        <input ref={ref} type="file" multiple hidden
-          onChange={(e) => { setPicked(Array.from(e.target.files ?? [])); setState(""); }} />
-      </label>
+      <div className="stuprow">
+        <label className="stbtn small stchoose">
+          Choose file
+          <input ref={ref} type="file" multiple hidden
+            onChange={(e) => { setPicked(Array.from(e.target.files ?? [])); setState(""); }} />
+        </label>
+        <label className="stbtn small stchoose">
+          📷 Take photo
+          <input ref={cam} type="file" accept="image/*" capture="environment" hidden onChange={addPhotos} />
+        </label>
+      </div>
       {picked.map((f, i) => <div key={i} className="stpicked" title={f.name}>{f.name}</div>)}
       {picked.length > 0 && (
         <button className="stbtn small" disabled={state === "busy"} onClick={save}>
