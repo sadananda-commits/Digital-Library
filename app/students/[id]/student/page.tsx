@@ -7,6 +7,8 @@ import type { Item, SFile } from "@/components/ScheduleTable";
 import WizardShell, { Screen } from "@/components/WizardShell";
 import AttachBox from "@/components/AttachBox";
 
+type AFile = SFile & { created_at?: string };
+const isImg = (n: string) => /\.(jpe?g|png|webp|gif)$/i.test(n);
 type Student = { id: string; teacher_id: string; name: string };
 const CHOICES = ["Assigned", "In Progress", "Partially Done", "Done"];
 const lastOf = (it: Item | null) => (it?.kind === "class" ? 2 : 4); // homework: steps 0..4, class: steps 0..2
@@ -31,6 +33,10 @@ export default function StudentForm() {
   const [tab, setTab] = useState<"homework" | "class">("homework");
   const [ready, setReady] = useState(false);
   const [isGuest, setIsGuest] = useState(true);
+  const [dayFiles, setDayFiles] = useState<AFile[]>([]);        // all files of the day's rows (read-only view)
+  const [openId, setOpenId] = useState<string | null>(null);    // row whose Questions | Answers panel is open
+  const [thumbs, setThumbs] = useState<Record<string, string>>({}); // file id -> signed URL (images)
+  const [lb, setLb] = useState<{ title: string; list: AFile[]; i: number } | null>(null); // full-screen viewer
 
   const load = useCallback(async () => {
     const { data: u } = await supabase.auth.getUser();
@@ -43,7 +49,12 @@ export default function StudentForm() {
     const it = await supabase.from("schedule_items").select("*").eq("student_id", sid).eq("day", day)
       .order("position").order("created_at");
     if (it.error) setErr(it.error.message);
-    setItems((it.data as any as Item[]) ?? []);
+    const loaded = (it.data as any as Item[]) ?? [];
+    setItems(loaded);
+    if (loaded.length) {
+      const df = await supabase.from("schedule_files").select("*").in("item_id", loaded.map((x) => x.id)).order("created_at");
+      setDayFiles((df.data as any as AFile[]) ?? []);
+    } else setDayFiles([]);
     setReady(true);
   }, [supabase, sid, day]);
   useEffect(() => { load(); }, [load]);
@@ -85,6 +96,40 @@ export default function StudentForm() {
     }
     setBusy(false); cancel(); setNote(msg); load();
   }
+
+  useEffect(() => { setOpenId(null); setThumbs({}); }, [day]);
+  const filesOf = (id: string, role: "teacher" | "student") => dayFiles.filter((f) => f.item_id === id && f.role === role);
+  async function togglePanel(it: Item) {
+    if (openId === it.id) { setOpenId(null); return; }
+    setOpenId(it.id);
+    const imgs = dayFiles.filter((f) => f.item_id === it.id && isImg(f.file_name) && !thumbs[f.id]);
+    if (!imgs.length) return;
+    const { data, error } = await supabase.storage.from(BUCKET).createSignedUrls(imgs.map((f) => f.file_path), 3600);
+    if (error || !data) return setErr(error?.message || "Could not load the photos.");
+    setThumbs((t) => {
+      const n = { ...t };
+      data.forEach((d, i) => { if (d.signedUrl) n[imgs[i].id] = d.signedUrl; });
+      return n;
+    });
+  }
+  /* full-screen viewer: opens inside the page, so "Back" returns to the same day's list */
+  function viewFile(title: string, list: AFile[], f: AFile) {
+    const imgs = list.filter((x) => isImg(x.file_name) && thumbs[x.id]);
+    const i = imgs.findIndex((x) => x.id === f.id);
+    if (i >= 0) setLb({ title, list: imgs, i });
+  }
+  function closeLb() {
+    setLb(null);
+    if (typeof window !== "undefined" && window.history.state?.llLb) window.history.back();
+  }
+  useEffect(() => {
+    if (!lb) return;
+    // the phone's own Back button / swipe-back also closes the viewer instead of leaving the page
+    window.history.pushState({ ...(window.history.state ?? {}), llLb: 1 }, "", window.location.href);
+    const onPop = () => setLb(null);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [lb !== null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function signOut() { await supabase.auth.signOut(); window.location.href = "/login"; }
 
@@ -217,24 +262,73 @@ export default function StudentForm() {
       {note && <p className="wztoast">{note}</p>}
       {err && <p className="sterr" onClick={() => setErr("")}>{err}</p>}
       {rows.length === 0 && <p className="wzhint center">Nothing for {fmtDay(day)}.</p>}
-      {tab === "homework" && homework.map((it, i) => (
-        <button key={it.id} className="wzitem tap" onClick={() => start(it)}>
-          <div className="wzitemtxt">
-            <b>{i + 1}. {it.subject || "(no subject)"}</b>
-            <small>{it.chapter}</small>
-            <span className={"stbadge st-" + (it.status || "").toLowerCase().replace(/ /g, "-")}>{it.status}</span>
+      {rows.map((it, i) => {
+        const hw = it.kind === "homework";
+        const qs = filesOf(it.id, "teacher"), as = filesOf(it.id, "student");
+        return (
+          <div key={it.id}>
+            <button className="wzitem tap" onClick={() => start(it)}>
+              <div className="wzitemtxt">
+                <b>{i + 1}. {it.subject || "(no subject)"}</b>
+                <small>{it.chapter}</small>
+                {!hw && <small>{it.description}</small>}
+                {hw && <span className={"stbadge st-" + (it.status || "").toLowerCase().replace(/ /g, "-")}>{it.status}</span>}
+              </div>
+              <span>Open ›</span>
+            </button>
+            <button type="button" className={"stbtn small ansbtn" + (qs.length + as.length ? " has" : "")}
+              onClick={() => togglePanel(it)} aria-expanded={openId === it.id}>
+              {hw ? "📥 Questions" : "📎 Teacher files"} ({qs.length}) · {hw ? "Answers" : "My files"} ({as.length}) {openId === it.id ? "▲" : "▼"}
+            </button>
+            {openId === it.id && (
+              <div className="anspanel">
+                <div className="anscols">
+                  {([
+                    [hw ? "Questions" : "Teacher files", qs, "No file attached."],
+                    [hw ? "Answers" : "My files", as, "You have not added anything yet."],
+                  ] as [string, AFile[], string][]).map(([label, list, empty]) => (
+                    <div key={label} className="anscol">
+                      <b className="anshead">{label} ({list.length})</b>
+                      {list.length === 0 && <p className="wzhint">{empty}</p>}
+                      {list.map((f) => (
+                        <div key={f.id} className="ansfile">
+                          {isImg(f.file_name) && thumbs[f.id] ? (
+                            <button type="button" className="ansthumb" aria-label={"View " + f.file_name}
+                              onClick={() => viewFile(`${label} · ${it.subject || (hw ? "Homework" : "Class")}`, list, f)}>
+                              <img src={thumbs[f.id]} alt={f.file_name} className="ansimg" />
+                            </button>
+                          ) : (
+                            <button type="button" className="stlink" onClick={() => openFile(f)}>📄 {f.file_name}</button>
+                          )}
+                          {f.created_at && <small>{new Date(f.created_at).toLocaleString()}</small>}
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
-          <span>Open ›</span>
-        </button>
-      ))}
-      {tab === "class" && classes.map((it, i) => (
-        <button key={it.id} className="wzitem tap" onClick={() => start(it)}>
-          <div className="wzitemtxt">
-            <b>{i + 1}. {it.subject || "(no subject)"}</b><small>{it.chapter}</small><small>{it.description}</small>
+        );
+      })}
+      {lb && (
+        <div className="lbox" role="dialog" aria-modal="true" aria-label={lb.title}>
+          <div className="lbtop">
+            <button type="button" className="lbbtn" onClick={closeLb}>← Back to schedule</button>
+            <span className="lbtitle">{lb.title} · {lb.i + 1}/{lb.list.length}</span>
+            <button type="button" className="lbbtn" onClick={closeLb} aria-label="Close">✕</button>
           </div>
-          <span>Open ›</span>
-        </button>
-      ))}
+          <div className="lbimgwrap" onClick={closeLb}>
+            <img src={thumbs[lb.list[lb.i].id]} alt={lb.list[lb.i].file_name} className="lbimg" onClick={(e) => e.stopPropagation()} />
+          </div>
+          {lb.list.length > 1 && (
+            <div className="lbnav">
+              <button type="button" className="lbbtn" disabled={lb.i === 0} onClick={() => setLb({ ...lb, i: lb.i - 1 })}>‹ Prev</button>
+              <button type="button" className="lbbtn" disabled={lb.i === lb.list.length - 1} onClick={() => setLb({ ...lb, i: lb.i + 1 })}>Next ›</button>
+            </div>
+          )}
+        </div>
+      )}
     </Screen>
   );
 }
