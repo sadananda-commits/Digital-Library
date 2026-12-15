@@ -9,7 +9,7 @@ import AttachBox from "@/components/AttachBox";
 
 type Student = { id: string; teacher_id: string; name: string };
 const CHOICES = ["Assigned", "In Progress", "Partially Done", "Done"];
-const LAST = 4; // steps 0..4
+const lastOf = (it: Item | null) => (it?.kind === "class" ? 2 : 4); // homework: steps 0..4, class: steps 0..2
 
 export default function StudentForm() {
   const { id: sid } = useParams<{ id: string }>();
@@ -30,11 +30,13 @@ export default function StudentForm() {
   const [note, setNote] = useState("");
   const [tab, setTab] = useState<"homework" | "class">("homework");
   const [ready, setReady] = useState(false);
+  const [isGuest, setIsGuest] = useState(true);
 
   const load = useCallback(async () => {
     const { data: u } = await supabase.auth.getUser();
     if (!u.user) { setReady(true); return; }
     setUid(u.user.id);
+    setIsGuest(!!(u.user as any).is_anonymous);
     const st = await supabase.from("students").select("id,teacher_id,name").eq("id", sid).maybeSingle();
     if (st.error || !st.data) { setErr(st.error?.message || "No access to this schedule."); setReady(true); return; }
     setStudent(st.data as any as Student);
@@ -58,7 +60,7 @@ export default function StudentForm() {
   }
   function cancel() { setCur(null); setPending([]); setErr(""); }
   function back() { setErr(""); if (step === 0) cancel(); else setStep(step - 1); }
-  function next() { setErr(""); if (step < LAST) setStep(step + 1); else save(); }
+  function next() { setErr(""); if (step < lastOf(cur)) setStep(step + 1); else save(); }
 
   async function removeAnswer(f: SFile) {
     if (!confirm("Remove this file?")) return;
@@ -72,8 +74,10 @@ export default function StudentForm() {
   async function save() {
     if (!cur) return;
     setBusy(true); setErr("");
-    const { error } = await supabase.rpc("student_set_status", { p_item: cur.id, p_status: status, p_date: date || null });
-    if (error) { setBusy(false); return setErr(error.message); }
+    if (cur.kind === "homework") {
+      const { error } = await supabase.rpc("student_set_status", { p_item: cur.id, p_status: status, p_date: date || null });
+      if (error) { setBusy(false); return setErr(error.message); }
+    }
     let msg = "Saved ✓";
     if (pending.length) {
       const errs = await uploadFiles(supabase, { sid, itemId: cur.id, uid, role: "student", files: pending });
@@ -87,8 +91,49 @@ export default function StudentForm() {
   if (!ready) return <main className="wzwrap"><p>Loading…</p></main>;
   if (!uid) return <main className="wzwrap"><p>Please sign in first, then open this link again. <a href="/login">Go to sign in</a></p></main>;
   if (!student) return <main className="wzwrap"><p className="sterr">{err}</p></main>;
-  if (student.teacher_id === uid)
+  if (!isGuest)
     return <main className="wzwrap"><p>This form is for the student. You are the teacher.</p><a href={`/students/${sid}/teacher`}>Open the Teacher form</a></main>;
+
+  if (cur && cur.kind === "class") {
+    const mine = [...answers.map((f) => f.file_name), ...pending.map((f) => f.name)];
+    return (
+      <WizardShell
+        title={`${student.name} · Class · ${fmtDay(day)}`}
+        step={step + 1} total={3} onBack={back} backLabel={step === 0 ? "✕ Close" : "← Back"}
+        onNext={next} busy={busy}
+        nextLabel={step === 2 ? "✓ Save" : step === 1 ? (mine.length ? "Next →" : "Skip →") : "Next →"}>
+        {step === 0 && (<>
+          <h2 className="wzq">Your class</h2>
+          <div className="wztask">
+            <b>{cur.subject || "(no subject)"}</b>
+            {cur.chapter && <div>{cur.chapter}</div>}
+            {cur.description && <p>{cur.description}</p>}
+            {cur.link && <p><a href={cur.link} target="_blank" rel="noopener noreferrer">🔗 Open link</a></p>}
+            {questions.map((f) => (
+              <div key={f.id}><button type="button" className="stlink" onClick={() => openFile(f)}>📄 {f.file_name}</button></div>
+            ))}
+            {questions.length === 0 && <small>No file from the teacher.</small>}
+          </div>
+        </>)}
+        {step === 1 && (<>
+          <h2 className="wzq">Add a photo or file</h2>
+          <AttachBox existing={answers} pending={pending} uid={uid} isTeacher={false} removeAny
+            onAdd={(f) => setPending((x) => [...x, ...f])}
+            onRemovePending={(i) => setPending((x) => x.filter((_, j) => j !== i))}
+            onRemoveExisting={removeAnswer} onOpen={openFile} />
+          <p className="wzhint">Optional. For example a photo of your notes.</p>
+        </>)}
+        {step === 2 && (<>
+          <h2 className="wzq">Check and save</h2>
+          <div className="wzrev">
+            <div><small>My files</small><div>{mine.length ? mine.join(", ") : <i>—</i>}</div></div>
+            <button type="button" className="stbtn small" onClick={() => setStep(1)}>Edit</button>
+          </div>
+        </>)}
+        {err && <p className="sterr">{err}</p>}
+      </WizardShell>
+    );
+  }
 
   if (cur) {
     const rows: [string, string, number][] = [
@@ -99,9 +144,9 @@ export default function StudentForm() {
     return (
       <WizardShell
         title={`${student.name} · Homework · ${fmtDay(day)}`}
-        step={step + 1} total={LAST + 1} onBack={back} backLabel={step === 0 ? "✕ Cancel" : "← Back"}
+        step={step + 1} total={5} onBack={back} backLabel={step === 0 ? "✕ Cancel" : "← Back"}
         onNext={next} busy={busy}
-        nextLabel={step === LAST ? "✓ Save" : step === 2 ? (date ? "Next →" : "Skip →") : step === 3 ? (noAnswer ? "Skip →" : "Next →") : "Next →"}>
+        nextLabel={step === 4 ? "✓ Save" : step === 2 ? (date ? "Next →" : "Skip →") : step === 3 ? (noAnswer ? "Skip →" : "Next →") : "Next →"}>
         {step === 0 && (<>
           <h2 className="wzq">Your homework</h2>
           <div className="wztask">
@@ -128,7 +173,7 @@ export default function StudentForm() {
         </>)}
         {step === 3 && (<>
           <h2 className="wzq">Add your answer</h2>
-          <AttachBox existing={answers} pending={pending} uid={uid} isTeacher={false}
+          <AttachBox existing={answers} pending={pending} uid={uid} isTeacher={false} removeAny
             onAdd={(f) => setPending((x) => [...x, ...f])}
             onRemovePending={(i) => setPending((x) => x.filter((_, j) => j !== i))}
             onRemoveExisting={removeAnswer} onOpen={openFile} />
@@ -183,12 +228,12 @@ export default function StudentForm() {
         </button>
       ))}
       {tab === "class" && classes.map((it, i) => (
-        <div key={it.id} className="wzitem">
+        <button key={it.id} className="wzitem tap" onClick={() => start(it)}>
           <div className="wzitemtxt">
-            <b>{i + 1}. {it.subject}</b><small>{it.chapter}</small><small>{it.description}</small>
-            {it.link && <a href={it.link} target="_blank" rel="noopener noreferrer">🔗 Open link</a>}
+            <b>{i + 1}. {it.subject || "(no subject)"}</b><small>{it.chapter}</small><small>{it.description}</small>
           </div>
-        </div>
+          <span>Open ›</span>
+        </button>
       ))}
     </Screen>
   );

@@ -37,6 +37,7 @@ export default function TeacherForm() {
   const [err, setErr] = useState("");
   const [note, setNote] = useState("");
   const [ready, setReady] = useState(false);
+  const [isGuest, setIsGuest] = useState(false);
   const [answers, setAnswers] = useState<AFile[]>([]);        // student answer files for the shown day
   const [questions, setQuestions] = useState<AFile[]>([]);    // teacher question files for the shown day
   const [lb, setLb] = useState<{ title: string; list: AFile[]; i: number } | null>(null); // full-screen viewer
@@ -47,6 +48,7 @@ export default function TeacherForm() {
     const { data: u } = await supabase.auth.getUser();
     if (!u.user) { setReady(true); return; }
     setUid(u.user.id);
+    setIsGuest(!!(u.user as any).is_anonymous);
     const st = await supabase.from("students").select("id,teacher_id,name").eq("id", sid).maybeSingle();
     if (st.error || !st.data) { setErr(st.error?.message || "Student not found or no access."); setReady(true); return; }
     setStudent(st.data as any as Student);
@@ -55,7 +57,7 @@ export default function TeacherForm() {
     if (it.error) setErr(it.error.message);
     const loaded = (it.data as any as Item[]) ?? [];
     setItems(loaded);
-    const hw = loaded.filter((x) => x.kind === "homework").map((x) => x.id);
+    const hw = loaded.map((x) => x.id); // class and homework rows both can carry files
     if (hw.length) {
       const af = await supabase.from("schedule_files").select("*").in("item_id", hw).order("created_at");
       if (af.error) setErr(af.error.message);
@@ -216,7 +218,7 @@ export default function TeacherForm() {
   if (!ready) return <main className="wzwrap"><p>Loading…</p></main>;
   if (!uid) return <main className="wzwrap"><p>Please sign in first, then open this link again. <a href="/login">Go to sign in</a></p></main>;
   if (!student) return <main className="wzwrap"><p className="sterr">{err}</p></main>;
-  if (student.teacher_id !== uid)
+  if (isGuest)
     return <main className="wzwrap"><p>This form is for the teacher only.</p><a href={`/students/${sid}/student`}>Open the Student form</a></main>;
 
   if (draft) {
@@ -362,10 +364,10 @@ export default function TeacherForm() {
             <small>{it.chapter}</small>
             <span className={"stbadge st-" + (it.status || "").toLowerCase().replace(/ /g, "-")}>{it.status}</span>
             {it.status_date && <small>Date: {it.status_date}</small>}
-            {it.kind === "homework" && (
+            {(
               <button type="button" className={"stbtn small ansbtn" + (answersOf(it.id).length ? " has" : "")}
                 onClick={() => toggleAnswers(it)} aria-expanded={openAns === it.id}>
-                📥 Questions ({questionsOf(it.id).length}) · Answers ({answersOf(it.id).length}) {openAns === it.id ? "▲" : "▼"}
+                {it.kind === "homework" ? "📥 Questions" : "📎 Teacher files"} ({questionsOf(it.id).length}) · {it.kind === "homework" ? "Answers" : "Student files"} ({answersOf(it.id).length}) {openAns === it.id ? "▲" : "▼"}
               </button>
             )}
           </div>
@@ -378,8 +380,8 @@ export default function TeacherForm() {
           <div className="anspanel">
             <div className="anscols">
               {([
-                ["Questions", questionsOf(it.id), "No question sheet attached."],
-                ["Answers", answersOf(it.id), `${student.name} has not uploaded any answers yet.`],
+                [it.kind === "homework" ? "Questions" : "Teacher files", questionsOf(it.id), "No file attached."],
+                [it.kind === "homework" ? "Answers" : "Student files", answersOf(it.id), `${student.name} has not uploaded anything yet.`],
               ] as [string, AFile[], string][]).map(([label, list, empty]) => (
                 <div key={label} className="anscol">
                   <b className="anshead">{label} ({list.length})</b>

@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { PIN_LENGTH } from "@/lib/studentAuth";
 import { Screen } from "@/components/WizardShell";
 
-type Step = "role" | "t-login" | "t-pick" | "s-list" | "s-pin";
+type Step = "role" | "t-login" | "s-list" | "s-pin";
 type Person = { id: string; name: string };
 type Me = { uid: string; email: string };
 
@@ -18,7 +18,6 @@ export default function Login() {
   const [mode, setMode] = useState<"in" | "up">("in");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [mine, setMine] = useState<Person[]>([]);
   const [names, setNames] = useState<Person[]>([]);
   const [sel, setSel] = useState<Person | null>(null);
   const [pin, setPin] = useState("");
@@ -41,14 +40,9 @@ export default function Login() {
   }, [supabase, router]);
 
   /* ---------- teacher ---------- */
-  async function loadMine(uid: string) {
-    const r = await supabase.from("students").select("id,name").eq("teacher_id", uid).order("name");
-    if (r.error) setErr(r.error.message);
-    setMine((r.data as any as Person[]) ?? []);
-  }
-  async function chooseTeacher() {
+  function chooseTeacher() {
     setErr(""); setInfo("");
-    if (me) { await loadMine(me.uid); setStep("t-pick"); } else setStep("t-login");
+    if (me) router.push("/students"); else setStep("t-login");
   }
   async function teacherSubmit(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setErr(""); setInfo("");
@@ -57,14 +51,12 @@ export default function Login() {
       setBusy(false);
       if (r.error) return setErr(r.error.message);
       if (!r.data.session) return setInfo("Account created. Please confirm it from your email, then sign in.");
-      setMe({ uid: r.data.session.user.id, email });
-      await loadMine(r.data.session.user.id); setStep("t-pick"); return;
+      router.replace("/students"); return;
     }
     const r = await supabase.auth.signInWithPassword({ email, password });
     setBusy(false);
     if (r.error) return setErr(r.error.message);
-    setMe({ uid: r.data.user.id, email });
-    await loadMine(r.data.user.id); setStep("t-pick");
+    router.replace("/students");
   }
 
   /* ---------- student ---------- */
@@ -141,7 +133,7 @@ export default function Login() {
       bottom={me ? <button type="button" className="wzbtn ghost" onClick={signOut}>Sign out</button> : undefined}>
       <div className="wzcenter lgrole">
         <button className="lgbigbtn" onClick={chooseTeacher}>
-          <span className="ico">👩‍🏫</span><span>I am a Teacher<small>{me ? `Continue as ${me.email}` : "Sign in with email"}</small></span>
+          <span className="ico">👩‍🏫</span><span>I am a Teacher<small>{me ? `Continue as ${me.email}` : "Sign in or register with your email"}</small></span>
         </button>
         <button className="lgbigbtn" onClick={chooseStudent}>
           <span className="ico">🎓</span><span>I am a Student<small>Tap your name, then your PIN</small></span>
@@ -165,31 +157,12 @@ export default function Login() {
           {busy ? "Please wait…" : mode === "in" ? "Sign in" : "Create account"}
         </button>
         <p className="wzhint center">
+          {mode === "in" ? "New here?" : "Already registered?"}{" "}
           <button type="button" className="stlink" onClick={() => { setMode(mode === "in" ? "up" : "in"); setErr(""); setInfo(""); }}>
-            {mode === "in" ? "New teacher? Create an account" : "I already have an account"}
+            {mode === "in" ? "Create a teacher account" : "Sign in"}
           </button>
         </p>
       </form>
-    </Screen>
-  );
-
-  if (step === "t-pick") return (
-    <Screen top={top("Choose a student")}
-      bottom={<>
-        {backTo("role")}
-        <a className="wzbtn ghost" style={{ textAlign: "center", textDecoration: "none" }} href="/students">Add / manage students</a>
-      </>}>
-      <div className="wzcenter">
-        {mine.length === 0 ? (
-          <p className="wzhint center">No students yet. Use “Add / manage students”.</p>
-        ) : (
-          <select className="wzin" defaultValue="" onChange={(e) => e.target.value && router.push(`/students/${e.target.value}`)}>
-            <option value="">Select a student…</option>
-            {mine.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-        )}
-        {err && <p className="sterr">{err}</p>}
-      </div>
     </Screen>
   );
 

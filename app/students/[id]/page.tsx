@@ -36,12 +36,14 @@ export default function StudentSchedule() {
   const [ready, setReady] = useState(false);
   const [note, setNote] = useState("");
 
-  const isTeacher = !!student && student.teacher_id === uid;
+  const [isGuest, setIsGuest] = useState(true); // student sessions are anonymous; every other account is a teacher
+  const isTeacher = !!uid && !isGuest;
 
   const load = useCallback(async () => {
     const { data: u } = await supabase.auth.getUser();
     if (!u.user) { setReady(true); return; }
     setUid(u.user.id);
+    setIsGuest(!!(u.user as any).is_anonymous);
     const st = await supabase.from("students").select("*").eq("id", sid).maybeSingle();
     if (st.error || !st.data) { setErr(st.error?.message || "Student not found or no access."); setReady(true); return; }
     setStudent(st.data as any as Student);

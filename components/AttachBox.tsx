@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from "react";
 import type { SFile } from "./ScheduleTable";
 
 type Props = {
-  existing: SFile[]; pending: File[]; uid: string; isTeacher: boolean;
+  existing: SFile[]; pending: File[]; uid: string; isTeacher: boolean; removeAny?: boolean;
   onAdd: (f: File[]) => void; onRemovePending: (i: number) => void;
   onRemoveExisting: (f: SFile) => void; onOpen: (f: SFile) => void;
 };
@@ -37,7 +37,7 @@ export default function AttachBox(p: Props) {
       {p.existing.map((f) => (
         <div key={f.id} className="wzfile">
           <button type="button" className="stlink" onClick={() => p.onOpen(f)}>📄 {f.file_name}</button>
-          {(p.isTeacher || f.uploader_id === p.uid) && (
+          {(p.isTeacher || p.removeAny || f.uploader_id === p.uid) && (
             <button type="button" className="stx" aria-label="Remove file" onClick={() => p.onRemoveExisting(f)}>✕</button>
           )}
         </div>

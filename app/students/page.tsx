@@ -37,12 +37,18 @@ export default function StudentsPage() {
 
   async function add() {
     setMsg("");
-    if (!name.trim()) return setMsg("Enter the student's name.");
+    const nm = name.trim().replace(/\s+/g, " ");
+    if (!nm) return setMsg("Enter the student's name.");
+    if (list.some((x) => x.name.trim().toLowerCase() === nm.toLowerCase()))
+      return setMsg(`A student named “${nm}” already exists. Open that student below, or use a different name.`);
     if (!validPin(pin)) return setMsg(`The PIN must be exactly ${PIN_LENGTH} digits.`);
     setBusy(true);
     const { data, error } = await supabase.from("students")
-      .insert({ teacher_id: uid, name: name.trim() }).select("id").single();
-    if (error || !data) { setBusy(false); return setMsg(error?.message || "Could not add the student."); }
+      .insert({ teacher_id: uid, name: nm }).select("id").single();
+    if (error || !data) {
+      setBusy(false);
+      return setMsg((error as any)?.code === "23505" ? `A student named “${nm}” already exists.` : error?.message || "Could not add the student.");
+    }
     const e2 = await savePin((data as any).id, pin);
     setBusy(false);
     if (e2) setMsg("Student added, but the PIN was not saved: " + e2);
@@ -60,9 +66,12 @@ export default function StudentsPage() {
   }
 
   async function remove(s: Student) {
-    if (!confirm(`Delete ${s.name} and the whole schedule?`)) return;
+    if (!confirm(`Delete ${s.name} and the whole schedule, with all files? Every teacher will lose it. This cannot be undone.`)) return;
+    const f = await supabase.from("schedule_files").select("file_path").eq("student_id", s.id);
+    const paths = ((f.data as any[]) ?? []).map((x) => x.file_path as string);
     const { error } = await supabase.from("students").delete().eq("id", s.id);
     if (error) return setMsg(error.message);
+    for (let i = 0; i < paths.length; i += 100) await supabase.storage.from("family-books").remove(paths.slice(i, i + 100));
     load();
   }
 
@@ -71,8 +80,6 @@ export default function StudentsPage() {
   if (!ready) return <main className="stpage"><p>Loading…</p></main>;
   if (!uid) return <main className="stpage"><p>Please sign in first. <a href="/login">Go to sign in</a></p></main>;
 
-  const mine = list.filter((s) => s.teacher_id === uid);
-  const shared = list.filter((s) => s.teacher_id !== uid);
 
   return (
     <main className="stpage">
@@ -89,11 +96,11 @@ export default function StudentsPage() {
           onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} />
         <button className="stbtn" disabled={busy} onClick={add}>{busy ? "Adding…" : "+ Add student"}</button>
       </div>
-      <p className="wzhint">The student taps their name on the login screen and types this PIN.</p>
+      <p className="wzhint">The student taps their name on the login screen and types this PIN. Student names must be different from each other.</p>
 
-      {mine.length > 0 && <h3>My students</h3>}
+      {list.length > 0 && <h3>All students — tap a name to open the schedule</h3>}
       <div className="stgrid">
-        {mine.map((s) => (
+        {list.map((s) => (
           <div key={s.id} className="stcard">
             <a href={`/students/${s.id}`}><strong>{s.name}</strong>
               <small>{withPin.has(s.id) ? "PIN set ✓" : "no PIN yet"}</small></a>
@@ -105,12 +112,6 @@ export default function StudentsPage() {
         ))}
       </div>
 
-      {shared.length > 0 && <h3>My study schedule</h3>}
-      <div className="stgrid">
-        {shared.map((s) => (
-          <div key={s.id} className="stcard"><a href={`/students/${s.id}`}><strong>{s.name}</strong></a></div>
-        ))}
-      </div>
       {list.length === 0 && <p>No students yet. Add one above.</p>}
     </main>
   );

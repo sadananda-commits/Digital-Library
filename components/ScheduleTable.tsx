@@ -83,7 +83,7 @@ function UploadCell({ label, onSave }: { label: string; onSave: (files: File[]) 
 }
 
 export default function ScheduleTable(p: Props) {
-  const canUpload = p.isTeacher || p.kind === "homework";
+  const canUpload = true; // teachers and students can add files or photos on every row
 
   function field(r: Item, key: "subject" | "chapter" | "description" | "link") {
     const val = (r[key] ?? "") as string;
@@ -136,7 +136,7 @@ export default function ScheduleTable(p: Props) {
         <button className="stlink" onClick={() => p.onOpen(f)} title={"Open " + f.file_name}>
           📄 {f.file_name}
         </button>
-        {(p.isTeacher || f.uploader_id === p.uid) && (
+        {(p.isTeacher || f.role === "student" || f.uploader_id === p.uid) && (
           <button className="stx" aria-label="Remove file" title="Remove file"
             onClick={() => confirm("Remove this file?") && p.onRemoveFile(f)}>✕</button>
         )}
@@ -192,7 +192,7 @@ export default function ScheduleTable(p: Props) {
                     )}
                     {canUpload && (
                       <UploadCell
-                        label={p.kind === "homework" ? (p.isTeacher ? "Save question file" : "Save my answer") : "Save file"}
+                        label={p.isTeacher ? (p.kind === "homework" ? "Save question file" : "Save file") : "Save my file"}
                         onSave={(files) => p.onUpload(r, files)}
                       />
                     )}
