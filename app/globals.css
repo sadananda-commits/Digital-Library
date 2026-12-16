@@ -303,3 +303,29 @@ textarea.wzin{height:34dvh;min-height:110px;resize:none}
 .wzlib{display:inline-block;margin-bottom:4px}
 .wzhead b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .stuprow{display:flex;flex-wrap:wrap;gap:6px}
+
+/* V7: compact upload cell (Teacher | Student boxes) and simpler student list */
+.upcols{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.upbox{min-width:0;border:1px solid var(--line);border-radius:8px;padding:5px 6px;background:var(--paper)}
+.uphd{font-size:.7em;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);margin-bottom:3px}
+.upbox .stfile{min-width:0;font-size:.9em}
+.upbox .stlink{max-width:none;flex:1;min-width:0}
+.upbox .stup{margin-top:4px}
+.uplink{color:var(--green);text-decoration:underline;cursor:pointer;font-size:.8em;white-space:nowrap}
+.stuprow{gap:4px 10px}
+.upsmall{font-size:.8em;margin-top:4px}
+.sttable td[data-label="Upload files"]{min-width:260px}
+.stplus{width:40px;height:40px;border-radius:50%;padding:0;font-size:1.5em;line-height:1}
+.stadd{margin:8px 0}
+.stlist{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.strow{position:relative;display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--cream);border-radius:12px}
+.strow>a{flex:1;min-width:0;display:flex;align-items:baseline;gap:10px;padding:16px 14px;color:var(--ink);text-decoration:none}
+.strow>a strong{font-size:1.35em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.strow>a small{color:var(--muted);font-size:.75em;white-space:nowrap}
+.stmore{background:none;border:0;cursor:pointer;color:var(--muted);font-size:1.3em;padding:8px 12px;line-height:1}
+.stmenu{position:absolute;right:8px;top:100%;z-index:20;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:4px;box-shadow:0 6px 18px rgba(0,0,0,.15);display:flex;flex-direction:column;min-width:140px;margin-top:2px}
+.stmenu button{background:none;border:0;text-align:left;font:inherit;padding:8px 10px;border-radius:8px;cursor:pointer;color:var(--ink)}
+.stmenu button:hover{background:var(--cream)}
+.stmenu button.danger{color:#b3261e}
+.stadd{grid-template-columns:1fr 1fr auto auto}
+@media(max-width:800px){.stadd{grid-template-columns:1fr 1fr}.stadd .stinput{grid-column:auto}}

@@ -47,6 +47,7 @@ export default function StudentSchedule() {
     const st = await supabase.from("students").select("*").eq("id", sid).maybeSingle();
     if (st.error || !st.data) { setErr(st.error?.message || "Student not found or no access."); setReady(true); return; }
     setStudent(st.data as any as Student);
+    if (!(u.user as any).is_anonymous) { try { localStorage.setItem("ll.lastStudent", sid); } catch {} } // teacher: reopen this student next time
 
     const [from, to] = range(view, day);
     const it = await supabase.from("schedule_items").select("*").eq("student_id", sid)
@@ -137,7 +138,7 @@ export default function StudentSchedule() {
 
   if (!ready) return <main className="stpage"><p>Loading…</p></main>;
   if (!uid) return <main className="stpage"><p>Please sign in first. <a href="/login">Go to sign in</a></p></main>;
-  if (!student) return <main className="stpage"><p className="sterr">{err}</p><a href="/students">← Students</a></main>;
+  if (!student) return <main className="stpage"><p className="sterr">{err}</p><a href="/students?all=1">← Students</a></main>;
 
   const today = iso(new Date());
   const [from, to] = range(view, day);
@@ -151,7 +152,7 @@ export default function StudentSchedule() {
   return (
     <main className="stpage">
       <div className="sthead">
-        <a href="/students" className="stbtn" aria-label="Back to students">← Students</a>
+        <a href="/students?all=1" className="stbtn" aria-label="Back to students">👥 Students</a>
         <a href="/" className="stbtn">📚 Library</a>
         <h2>{student.name} — Study Schedule</h2>
       </div>

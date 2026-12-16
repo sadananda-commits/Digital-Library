@@ -61,12 +61,12 @@ function UploadCell({ label, onSave }: { label: string; onSave: (files: File[]) 
   return (
     <div className="stup">
       <div className="stuprow">
-        <label className="stbtn small stchoose">
-          Choose file
+        <label className="uplink">
+          + Choose file
           <input ref={ref} type="file" multiple hidden
             onChange={(e) => { setPicked(Array.from(e.target.files ?? [])); setState(""); }} />
         </label>
-        <label className="stbtn small stchoose">
+        <label className="uplink">
           📷 Take photo
           <input ref={cam} type="file" accept="image/*" capture="environment" hidden onChange={addPhotos} />
         </label>
@@ -175,29 +175,28 @@ export default function ScheduleTable(p: Props) {
                   <td data-label="Link">{field(r, "link")}</td>
                   <td data-label="Status / Date">{statusCell(r)}</td>
                   <td data-label="Upload files">
-                    {p.kind === "homework" ? (
-                      <>
-                        <div className="stgroup">Questions (from teacher)</div>
-                        {teacherFiles.length === 0 && <div className="stnone">No file yet</div>}
+                    <div className="upcols">
+                      <div className="upbox">
+                        <div className="uphd">Teacher{teacherFiles.length ? ` (${teacherFiles.length})` : ""}</div>
+                        {teacherFiles.length === 0 && <div className="stnone">—</div>}
                         {teacherFiles.map(fileLine)}
-                        <div className="stgroup">Answers (from student)</div>
-                        {studentFiles.length === 0 && <div className="stnone">No answer yet</div>}
+                        {canUpload && p.isTeacher && (
+                          <UploadCell label="Save"
+                            onSave={(files) => p.onUpload(r, files)} />
+                        )}
+                      </div>
+                      <div className="upbox">
+                        <div className="uphd">Student{studentFiles.length ? ` (${studentFiles.length})` : ""}</div>
+                        {studentFiles.length === 0 && <div className="stnone">—</div>}
                         {studentFiles.map(fileLine)}
-                      </>
-                    ) : (
-                      <>
-                        {fs.length === 0 && <div className="stnone">No file</div>}
-                        {fs.map(fileLine)}
-                      </>
-                    )}
-                    {canUpload && (
-                      <UploadCell
-                        label={p.isTeacher ? (p.kind === "homework" ? "Save question file" : "Save file") : "Save my file"}
-                        onSave={(files) => p.onUpload(r, files)}
-                      />
-                    )}
+                        {canUpload && !p.isTeacher && (
+                          <UploadCell label="Save"
+                            onSave={(files) => p.onUpload(r, files)} />
+                        )}
+                      </div>
+                    </div>
                     {p.isTeacher && (
-                      <button className="stx" aria-label="Delete row" title="Delete row"
+                      <button className="stx upsmall" aria-label="Delete row" title="Delete row"
                         onClick={() => confirm("Delete this row and its files?") && p.onDelete(r.id)}>🗑 Delete row</button>
                     )}
                   </td>
