@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import ScheduleTable, { Item, SFile } from "@/components/ScheduleTable";
+import { ImageViewer, isImg, useRotations } from "@/components/ImageViewer";
 
 type Student = { id: string; teacher_id: string; name: string; student_email: string | null };
 type View = "day" | "week" | "month";
@@ -35,6 +36,18 @@ export default function StudentSchedule() {
   const [err, setErr] = useState("");
   const [ready, setReady] = useState(false);
   const [note, setNote] = useState("");
+  const [thumbs, setThumbs] = useState<Record<string, string>>({}); // file id -> signed URL (images, 1 h)
+  const [lb, setLb] = useState<{ title: string; list: SFile[]; i: number } | null>(null);
+  const { rot, rotate } = useRotations();
+  const [hidden, setHidden] = useState<string[]>([]); // hidden table columns, remembered on this device
+  useEffect(() => { try { setHidden(JSON.parse(localStorage.getItem("ll.hiddenCols") || "[]")); } catch { /* ignore */ } }, []);
+  function toggleCol(k: string) {
+    setHidden((h) => {
+      const n = h.includes(k) ? h.filter((x) => x !== k) : [...h, k];
+      try { localStorage.setItem("ll.hiddenCols", JSON.stringify(n)); } catch { /* ignore */ }
+      return n;
+    });
+  }
 
   const [isGuest, setIsGuest] = useState(true); // student sessions are anonymous; every other account is a teacher
   const isTeacher = !!uid && !isGuest;
@@ -67,6 +80,29 @@ export default function StudentSchedule() {
   }, [supabase, sid, view, day]);
 
   useEffect(() => { load(); }, [load]);
+
+  /* thumbnails for every image of the shown day, created right away (signed URLs are never stored in the database) */
+  useEffect(() => { setThumbs({}); }, [day, view]);
+  useEffect(() => {
+    const imgs = files.filter((f) => isImg(f.file_name) && !thumbs[f.id]);
+    if (!imgs.length) return;
+    let dead = false;
+    supabase.storage.from(BUCKET).createSignedUrls(imgs.map((f) => f.file_path), 3600).then(({ data }) => {
+      if (dead || !data) return;
+      setThumbs((t) => {
+        const n = { ...t };
+        data.forEach((d, i) => { if (d.signedUrl) n[imgs[i].id] = d.signedUrl; });
+        return n;
+      });
+    });
+    return () => { dead = true; };
+  }, [files]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function viewFile(title: string, list: SFile[], f: SFile) {
+    const imgs = list.filter((x) => isImg(x.file_name) && thumbs[x.id]);
+    const i = imgs.findIndex((x) => x.id === f.id);
+    if (i >= 0) setLb({ title, list: imgs, i });
+  }
 
   async function copyLink(path: string) {
     const url = window.location.origin + path;
@@ -186,11 +222,13 @@ export default function StudentSchedule() {
           <ScheduleTable title="Class" kind="class" isTeacher={isTeacher} uid={uid}
             rows={items.filter((i) => i.kind === "class")} files={files}
             onAdd={() => addRow("class")} onSave={saveRow} onDelete={deleteRow}
-            onUpload={upload} onOpen={openFile} onRemoveFile={removeFile} />
+            onUpload={upload} onOpen={openFile} onRemoveFile={removeFile}
+            thumbs={thumbs} rot={rot} onRotate={rotate} onView={viewFile} hidden={hidden} onToggleCol={toggleCol} />
           <ScheduleTable title="Homework" kind="homework" isTeacher={isTeacher} uid={uid}
             rows={items.filter((i) => i.kind === "homework")} files={files}
             onAdd={() => addRow("homework")} onSave={saveRow} onDelete={deleteRow}
-            onUpload={upload} onOpen={openFile} onRemoveFile={removeFile} />
+            onUpload={upload} onOpen={openFile} onRemoveFile={removeFile}
+            thumbs={thumbs} rot={rot} onRotate={rotate} onView={viewFile} hidden={hidden} onToggleCol={toggleCol} />
         </>
       )}
 
@@ -225,6 +263,10 @@ export default function StudentSchedule() {
             );
           })}
         </div>
+      )}
+      {lb && (
+        <ImageViewer title={lb.title} list={lb.list} index={lb.i} urls={thumbs} rot={rot}
+          onRotate={rotate} onIndex={(i) => setLb({ ...lb, i })} onClose={() => setLb(null)} />
       )}
     </main>
   );

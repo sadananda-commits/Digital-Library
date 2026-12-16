@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState, type ChangeEvent } from "react";
 import { STATUSES, prepareFile } from "@/lib/schedule";
+import { Thumb, isImg } from "@/components/ImageViewer";
 
 export type Item = {
   id: string; student_id: string; kind: "class" | "homework"; day: string;
@@ -25,7 +26,18 @@ type Props = {
   onUpload: (item: Item, files: File[]) => Promise<void>;
   onOpen: (f: SFile) => void;
   onRemoveFile: (f: SFile) => void;
+  thumbs: Record<string, string>;                     // file id -> signed URL (images)
+  rot: Record<string, number>;                        // file id -> turned degrees
+  onRotate: (id: string, d: number) => void;
+  onView: (title: string, list: SFile[], f: SFile) => void; // full-screen viewer
+  hidden: string[];                                   // hidden column keys
+  onToggleCol: (key: string) => void;
 };
+
+const COLS: [string, string][] = [
+  ["serial", "Serial no"], ["subject", "Subject"], ["chapter", "Chapter"],
+  ["description", "Short description"], ["link", "Link"], ["status", "Status / Date"],
+];
 
 /* Choose file(s) from the computer, see their names, then press Save */
 function UploadCell({ label, onSave }: { label: string; onSave: (files: File[]) => Promise<void> }) {
@@ -130,13 +142,19 @@ export default function ScheduleTable(p: Props) {
     );
   }
 
+  const show = (k: string) => !p.hidden.includes(k);
+  const visible = COLS.filter(([k]) => show(k));
+  const mw = 250 + 120 * visible.length;
+
+  function canRemove(f: SFile) { return p.isTeacher || f.role === "student" || f.uploader_id === p.uid; }
+
   function fileLine(f: SFile) {
     return (
       <div key={f.id} className="stfile">
         <button className="stlink" onClick={() => p.onOpen(f)} title={"Open " + f.file_name}>
           📄 {f.file_name}
         </button>
-        {(p.isTeacher || f.role === "student" || f.uploader_id === p.uid) && (
+        {canRemove(f) && (
           <button className="stx" aria-label="Remove file" title="Remove file"
             onClick={() => confirm("Remove this file?") && p.onRemoveFile(f)}>✕</button>
         )}
@@ -144,23 +162,59 @@ export default function ScheduleTable(p: Props) {
     );
   }
 
+  /* images show as thumbnails by default, other files as links */
+  function fileBox(r: Item, who: "Teacher" | "Student", list: SFile[]) {
+    const pics = list.filter((f) => isImg(f.file_name) && p.thumbs[f.id]);
+    const others = list.filter((f) => !pics.includes(f));
+    const title = `${r.subject || (r.kind === "class" ? "Class" : "Homework")} · ${who}`;
+    return (
+      <>
+        {list.length === 0 && <div className="stnone">—</div>}
+        {pics.length > 0 && (
+          <div className="thgrid">
+            {pics.map((f) => (
+              <Thumb key={f.id} url={p.thumbs[f.id]} name={f.file_name} deg={p.rot[f.id] ?? 0}
+                onOpen={() => p.onView(title, pics, f)} onRotate={(d) => p.onRotate(f.id, d)}
+                onRemove={canRemove(f) ? () => confirm("Remove this file?") && p.onRemoveFile(f) : undefined} />
+            ))}
+          </div>
+        )}
+        {others.map(fileLine)}
+      </>
+    );
+  }
+
   return (
     <section className="stblock">
       <div className="sthead">
         <h3>{p.title}</h3>
-        {p.isTeacher && <button className="stbtn" onClick={p.onAdd}>+ Add row</button>}
+        <span className="sthact">
+          <details className="stcols">
+            <summary>⚙ Columns{p.hidden.length ? ` (${p.hidden.length} hidden)` : ""}</summary>
+            <div className="stcolsmenu">
+              {COLS.map(([k, l]) => (
+                <label key={k}><input type="checkbox" checked={show(k)} onChange={() => p.onToggleCol(k)} /> {l}</label>
+              ))}
+            </div>
+          </details>
+          {p.isTeacher && <button className="stbtn" onClick={p.onAdd}>+ Add row</button>}
+        </span>
       </div>
       <div className="sttablewrap">
-        <table className="sttable">
+        <table className="sttable" style={{ ["--mw" as any]: mw + "px" }}>
           <thead>
             <tr>
-              <th>Serial no</th><th>Subject</th><th>Chapter</th>
-              <th>Short description</th><th>Link</th><th>Status / Date</th><th>Upload files</th>
+              {COLS.filter(([k]) => show(k)).map(([k, l]) => (
+                <th key={k}>{l}
+                  <button className="thhide" title={`Hide "${l}"`} aria-label={`Hide ${l}`} onClick={() => p.onToggleCol(k)}>–</button>
+                </th>
+              ))}
+              <th>Files</th>
             </tr>
           </thead>
           <tbody>
             {p.rows.length === 0 && (
-              <tr><td colSpan={7} className="stempty">Nothing planned.</td></tr>
+              <tr><td colSpan={visible.length + 1} className="stempty">Nothing planned.</td></tr>
             )}
             {p.rows.map((r, i) => {
               const fs = p.files.filter((f) => f.item_id === r.id);
@@ -168,30 +222,26 @@ export default function ScheduleTable(p: Props) {
               const studentFiles = fs.filter((f) => f.role === "student");
               return (
                 <tr key={r.id}>
-                  <td data-label="Serial no">{i + 1}</td>
-                  <td data-label="Subject">{field(r, "subject")}</td>
-                  <td data-label="Chapter">{field(r, "chapter")}</td>
-                  <td data-label="Short description">{field(r, "description")}</td>
-                  <td data-label="Link">{field(r, "link")}</td>
-                  <td data-label="Status / Date">{statusCell(r)}</td>
-                  <td data-label="Upload files">
+                  {show("serial") && <td data-label="Serial no">{i + 1}</td>}
+                  {show("subject") && <td data-label="Subject">{field(r, "subject")}</td>}
+                  {show("chapter") && <td data-label="Chapter">{field(r, "chapter")}</td>}
+                  {show("description") && <td data-label="Short description">{field(r, "description")}</td>}
+                  {show("link") && <td data-label="Link">{field(r, "link")}</td>}
+                  {show("status") && <td data-label="Status / Date">{statusCell(r)}</td>}
+                  <td data-label="Files">
                     <div className="upcols">
                       <div className="upbox">
                         <div className="uphd">Teacher{teacherFiles.length ? ` (${teacherFiles.length})` : ""}</div>
-                        {teacherFiles.length === 0 && <div className="stnone">—</div>}
-                        {teacherFiles.map(fileLine)}
+                        {fileBox(r, "Teacher", teacherFiles)}
                         {canUpload && p.isTeacher && (
-                          <UploadCell label="Save"
-                            onSave={(files) => p.onUpload(r, files)} />
+                          <UploadCell label="Save" onSave={(files) => p.onUpload(r, files)} />
                         )}
                       </div>
                       <div className="upbox">
                         <div className="uphd">Student{studentFiles.length ? ` (${studentFiles.length})` : ""}</div>
-                        {studentFiles.length === 0 && <div className="stnone">—</div>}
-                        {studentFiles.map(fileLine)}
+                        {fileBox(r, "Student", studentFiles)}
                         {canUpload && !p.isTeacher && (
-                          <UploadCell label="Save"
-                            onSave={(files) => p.onUpload(r, files)} />
+                          <UploadCell label="Save" onSave={(files) => p.onUpload(r, files)} />
                         )}
                       </div>
                     </div>

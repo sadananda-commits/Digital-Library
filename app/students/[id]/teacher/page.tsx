@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { BUCKET, STATUSES, addDays, fmtDay, iso, openStored, uploadFiles } from "@/lib/schedule";
+import { ImageViewer, Thumb, isImg, useRotations } from "@/components/ImageViewer";
 import type { Item, SFile } from "@/components/ScheduleTable";
 import WizardShell, { Screen } from "@/components/WizardShell";
 import AttachBox from "@/components/AttachBox";
@@ -14,7 +15,6 @@ type Draft = {
   description: string; link: string; status: string; status_date: string;
 };
 type AFile = SFile & { created_at?: string };
-const isImg = (n: string) => /\.(jpe?g|png|webp|gif)$/i.test(n);
 const NEW = "__new__";
 const LAST = 6; // steps 0..6
 
@@ -41,6 +41,7 @@ export default function TeacherForm() {
   const [answers, setAnswers] = useState<AFile[]>([]);        // student answer files for the shown day
   const [questions, setQuestions] = useState<AFile[]>([]);    // teacher question files for the shown day
   const [lb, setLb] = useState<{ title: string; list: AFile[]; i: number } | null>(null); // full-screen viewer
+  const { rot, rotate } = useRotations(); // turned photos (remembered on this device)
   const [openAns, setOpenAns] = useState<string | null>(null); // item whose answers are expanded
   const [thumbs, setThumbs] = useState<Record<string, string>>({}); // file id -> signed URL (images)
 
@@ -137,18 +138,6 @@ export default function TeacherForm() {
     const i = imgs.findIndex((x) => x.id === f.id);
     if (i >= 0) setLb({ title, list: imgs, i });
   }
-  function closeLb() {
-    setLb(null);
-    if (typeof window !== "undefined" && window.history.state?.llLb) window.history.back();
-  }
-  useEffect(() => {
-    if (!lb) return;
-    // the phone's own Back button / swipe-back also closes the viewer instead of leaving the page
-    window.history.pushState({ ...(window.history.state ?? {}), llLb: 1 }, "", window.location.href);
-    const onPop = () => setLb(null);
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, [lb !== null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---------- wizard ---------- */
   function set<K extends keyof Draft>(k: K, v: Draft[K]) { setDraft((d) => (d ? { ...d, [k]: v } : d)); }
@@ -389,10 +378,8 @@ export default function TeacherForm() {
                   {list.map((f) => (
                     <div key={f.id} className="ansfile">
                       {isImg(f.file_name) && thumbs[f.id] ? (
-                        <button type="button" className="ansthumb" aria-label={"View " + f.file_name}
-                          onClick={() => viewFile(`${label} · ${it.subject || "Homework"}`, list, f)}>
-                          <img src={thumbs[f.id]} alt={f.file_name} className="ansimg" />
-                        </button>
+                        <Thumb url={thumbs[f.id]} name={f.file_name} deg={rot[f.id] ?? 0}
+                            onRotate={(d) => rotate(f.id, d)} onOpen={() => viewFile(`${label} · ${it.subject || "Homework"}`, list, f)} />
                       ) : (
                         <button type="button" className="stlink"
                           onClick={async () => { const m = await openStored(supabase, f.file_path); if (m) setErr(m); }}>
@@ -409,22 +396,8 @@ export default function TeacherForm() {
         )}
       </div>))}
       {lb && (
-        <div className="lbox" role="dialog" aria-modal="true" aria-label={lb.title}>
-          <div className="lbtop">
-            <button type="button" className="lbbtn" onClick={closeLb}>← Back to schedule</button>
-            <span className="lbtitle">{lb.title} · {lb.i + 1}/{lb.list.length}</span>
-            <button type="button" className="lbbtn" onClick={closeLb} aria-label="Close">✕</button>
-          </div>
-          <div className="lbimgwrap" onClick={closeLb}>
-            <img src={thumbs[lb.list[lb.i].id]} alt={lb.list[lb.i].file_name} className="lbimg" onClick={(e) => e.stopPropagation()} />
-          </div>
-          {lb.list.length > 1 && (
-            <div className="lbnav">
-              <button type="button" className="lbbtn" disabled={lb.i === 0} onClick={() => setLb({ ...lb, i: lb.i - 1 })}>‹ Prev</button>
-              <button type="button" className="lbbtn" disabled={lb.i === lb.list.length - 1} onClick={() => setLb({ ...lb, i: lb.i + 1 })}>Next ›</button>
-            </div>
-          )}
-        </div>
+        <ImageViewer title={lb.title} list={lb.list} index={lb.i} urls={thumbs} rot={rot}
+          onRotate={rotate} onIndex={(i) => setLb({ ...lb, i })} onClose={() => setLb(null)} />
       )}
     </Screen>
   );
