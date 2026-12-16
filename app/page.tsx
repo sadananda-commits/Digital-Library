@@ -22,6 +22,8 @@ export default function Home() {
   const [password, setPassword] = useState("");
   const [user, setUser] = useState<string | null>(null);
   const [uid, setUid] = useState<string | null>(null);
+  const [guest, setGuest] = useState(false); // a student (PIN) session: read-only library
+  const [studentId, setStudentId] = useState<string | null>(null);
   const [view, setView] = useState<"dash" | "library">("dash");
   const [folders, setFolders] = useState<LFolder[]>([]);
   const [layout, setLayout] = useState<LLayout>({});
@@ -43,8 +45,13 @@ export default function Home() {
 
   async function refresh() {
     const { data: { user } } = await supabase.auth.getUser();
-    setUser(user?.email ?? null); setUid(user?.id ?? null);
-    if (!user || (user as any).is_anonymous) { window.location.replace("/login"); return; }
+    if (!user) { window.location.replace("/login"); return; }
+    const isGuest = !!(user as any).is_anonymous; // student sessions are anonymous: they may read shared books, nothing more
+    setGuest(isGuest); setUid(user.id); setUser(isGuest ? "Student" : (user.email ?? "Teacher"));
+    if (isGuest) {
+      const l = await supabase.from("student_links").select("student_id").limit(1).maybeSingle();
+      setStudentId(((l.data as any)?.student_id as string | undefined) ?? null);
+    }
     const { data, error } = await supabase.from("books").select("id,title,file_path,file_type,cover_path,pages,owner_id,visibility,created_at").order("created_at", { ascending: false });
     if (error) { setMessage(error.message); return; }
     const list = (data ?? []) as Book[];
@@ -244,6 +251,7 @@ export default function Home() {
     </header>
 
     <main className="home">
+      {guest && studentId && <p><a className="stbtn" href={`/students/${studentId}/student`}>← Back to my study schedule</a></p>}
       <h2 className="sec">Recently opened</h2>
       {recent.length > 0 ? <div className="continue">{recent.map(b => <button key={b.id} className="cbook" onClick={() => open(b)}>
         <span className="thumb">{covers[b.id] ? <img src={covers[b.id]} alt="" /> : "📖"}</span>
@@ -260,9 +268,11 @@ export default function Home() {
       <div className="dhead">{Brand}<button className="secondary small" onClick={() => setDrawer(false)}>✕</button></div>
       <div className="duser"><span className="avatar">{initial}</span><div><small>Signed in as</small><br /><b>{user}</b></div></div>
       <button className="dact" onClick={() => { setDrawer(false); setView("library"); }}>📚 Books ({books.length})</button>
-      <button className="dact" onClick={() => { setDrawer(false); setModal("add"); }}>＋ Add a book</button>
+      {!guest && <button className="dact" onClick={() => { setDrawer(false); setModal("add"); }}>＋ Add a book</button>}
       <button className="dact" onClick={openNotes}>📝 My notes</button>
-      <a className="dact" href="/students">🎓 Students / Study schedule</a>
+      {guest
+        ? (studentId && <a className="dact" href={`/students/${studentId}/student`}>🎓 My study schedule</a>)
+        : <a className="dact" href="/students">🎓 Students / Study schedule</a>}
       <button className="secondary dsign" onClick={signOut}>Sign out</button>
     </aside>
 

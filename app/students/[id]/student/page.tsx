@@ -132,7 +132,7 @@ export default function StudentForm() {
     const mine = [...answers.map((f) => f.file_name), ...pending.map((f) => f.name)];
     return (
       <WizardShell
-        title={`${student.name} · Class · ${fmtDay(day)}`}
+        libraryLink title={`${student.name} · Class · ${fmtDay(day)}`}
         step={step + 1} total={3} onBack={back} backLabel={step === 0 ? "✕ Close" : "← Back"}
         onNext={next} busy={busy}
         nextLabel={step === 2 ? "✓ Save" : step === 1 ? (mine.length ? "Next →" : "Skip →") : "Next →"}>
@@ -177,7 +177,7 @@ export default function StudentForm() {
     const noAnswer = answers.length === 0 && pending.length === 0;
     return (
       <WizardShell
-        title={`${student.name} · Homework · ${fmtDay(day)}`}
+        libraryLink title={`${student.name} · Homework · ${fmtDay(day)}`}
         step={step + 1} total={5} onBack={back} backLabel={step === 0 ? "✕ Cancel" : "← Back"}
         onNext={next} busy={busy}
         nextLabel={step === 4 ? "✓ Save" : step === 2 ? (date ? "Next →" : "Skip →") : step === 3 ? (noAnswer ? "Skip →" : "Next →") : "Next →"}>
@@ -235,6 +235,7 @@ export default function StudentForm() {
       top={<>
         <div className="wzhead">
           <a className="stbtn small" href={`/students/${sid}`}>← Table</a>
+          <a className="stbtn small" href="/">📚 Library</a>
           <b>{student.name} · Student</b>
           <button className="stbtn small" onClick={signOut}>Sign out</button>
         </div>
