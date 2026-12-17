@@ -4,6 +4,7 @@ import { useParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import ScheduleTable, { Item, SFile } from "@/components/ScheduleTable";
 import { ImageViewer, isImg, useRotations } from "@/components/ImageViewer";
+import { LIBRARY_HREF, loadBooks, type BookRef } from "@/lib/links";
 
 type Student = { id: string; teacher_id: string; name: string; student_email: string | null };
 type View = "day" | "week" | "month";
@@ -29,13 +30,22 @@ export default function StudentSchedule() {
   const supabase = useMemo(() => createClient(), []);
   const [uid, setUid] = useState("");
   const [student, setStudent] = useState<Student | null>(null);
-  const [view, setView] = useState<View>("day");
+  const [view, setView] = useState<View>("week"); // opens on the week
   const [day, setDay] = useState(iso(new Date())); // loads today
   const [items, setItems] = useState<Item[]>([]);
   const [files, setFiles] = useState<SFile[]>([]);
   const [err, setErr] = useState("");
   const [ready, setReady] = useState(false);
   const [note, setNote] = useState("");
+  const [books, setBooks] = useState<BookRef[]>([]); // for the Link dropdown / book titles
+  useEffect(() => { loadBooks(supabase).then(setBooks); }, [supabase]);
+  /* ?day=YYYY-MM-DD[&view=day|week|month] (used by the Outstanding page) */
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const d = q.get("day"); const v = q.get("view");
+    if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) setDay(d);
+    if (v === "day" || v === "week" || v === "month") setView(v);
+  }, []);
   const [thumbs, setThumbs] = useState<Record<string, string>>({}); // file id -> signed URL (images, 1 h)
   const [lb, setLb] = useState<{ title: string; list: SFile[]; i: number } | null>(null);
   const { rot, rotate } = useRotations();
@@ -189,8 +199,9 @@ export default function StudentSchedule() {
     <main className="stpage">
       <div className="sthead">
         <a href="/students?all=1" className="stbtn" aria-label="Back to students">👥 Students</a>
-        <a href="/" className="stbtn">📚 Library</a>
+        <a href={LIBRARY_HREF} className="stbtn">📚 Library</a>
         <h2>{student.name} — Study Schedule</h2>
+        <a href={`/students/${sid}/outstanding`} className="stbtn stright">⏳ Outstanding</a>
       </div>
 
       <div className="stlinks">
@@ -223,12 +234,12 @@ export default function StudentSchedule() {
             rows={items.filter((i) => i.kind === "class")} files={files}
             onAdd={() => addRow("class")} onSave={saveRow} onDelete={deleteRow}
             onUpload={upload} onOpen={openFile} onRemoveFile={removeFile}
-            thumbs={thumbs} rot={rot} onRotate={rotate} onView={viewFile} hidden={hidden} onToggleCol={toggleCol} />
+            books={books} thumbs={thumbs} rot={rot} onRotate={rotate} onView={viewFile} hidden={hidden} onToggleCol={toggleCol} />
           <ScheduleTable title="Homework" kind="homework" isTeacher={isTeacher} uid={uid}
             rows={items.filter((i) => i.kind === "homework")} files={files}
             onAdd={() => addRow("homework")} onSave={saveRow} onDelete={deleteRow}
             onUpload={upload} onOpen={openFile} onRemoveFile={removeFile}
-            thumbs={thumbs} rot={rot} onRotate={rotate} onView={viewFile} hidden={hidden} onToggleCol={toggleCol} />
+            books={books} thumbs={thumbs} rot={rot} onRotate={rotate} onView={viewFile} hidden={hidden} onToggleCol={toggleCol} />
         </>
       )}
 

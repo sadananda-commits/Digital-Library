@@ -1,5 +1,6 @@
 "use client";
 import type { ReactNode } from "react";
+import { LIBRARY_HREF } from "@/lib/links";
 
 /* Full-screen layout: fixed top, scrolling-only-if-needed middle, fixed bottom buttons */
 export function Screen({ top, children, bottom }: { top: ReactNode; children: ReactNode; bottom?: ReactNode }) {
@@ -23,7 +24,7 @@ export default function WizardShell(p: Props) {
   return (
     <Screen
       top={<>
-        {p.libraryLink && <a className="stbtn small wzlib" href="/">📚 Library</a>}
+        {p.libraryLink && <a className="stbtn small wzlib" href={LIBRARY_HREF}>📚 Library</a>}
         <div className="wzmeta">{p.title}</div>
         <div className="wzbar"><i style={{ width: `${(p.step / p.total) * 100}%` }} /></div>
         <div className="wzstep">Step {p.step} of {p.total}</div>

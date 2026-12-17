@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { BUCKET, addDays, fmtDay, iso, openStored, uploadFiles } from "@/lib/schedule";
+import { LinkView } from "@/components/LinkPicker";
+import { LIBRARY_HREF, loadBooks, type BookRef } from "@/lib/links";
 import { ImageViewer, Thumb, isImg, useRotations } from "@/components/ImageViewer";
 import type { Item, SFile } from "@/components/ScheduleTable";
 import WizardShell, { Screen } from "@/components/WizardShell";
@@ -19,6 +21,12 @@ export default function StudentForm() {
   const [uid, setUid] = useState("");
   const [student, setStudent] = useState<Student | null>(null);
   const [day, setDay] = useState(iso(new Date()));
+  const [books, setBooks] = useState<BookRef[]>([]);
+  useEffect(() => { loadBooks(supabase).then(setBooks); }, [supabase]);
+  useEffect(() => { // ?day=YYYY-MM-DD (from the Outstanding page)
+    const d = new URLSearchParams(window.location.search).get("day");
+    if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) setDay(d);
+  }, []);
   const [items, setItems] = useState<Item[]>([]);
   const [cur, setCur] = useState<Item | null>(null);
   const [step, setStep] = useState(0);
@@ -142,7 +150,7 @@ export default function StudentForm() {
             <b>{cur.subject || "(no subject)"}</b>
             {cur.chapter && <div>{cur.chapter}</div>}
             {cur.description && <p>{cur.description}</p>}
-            {cur.link && <p><a href={cur.link} target="_blank" rel="noopener noreferrer">🔗 Open link</a></p>}
+            {cur.link && <p><LinkView value={cur.link} books={books} /></p>}
             {questions.map((f) => (
               <div key={f.id}><button type="button" className="stlink" onClick={() => openFile(f)}>📄 {f.file_name}</button></div>
             ))}
@@ -187,7 +195,7 @@ export default function StudentForm() {
             <b>{cur.subject || "(no subject)"}</b>
             {cur.chapter && <div>{cur.chapter}</div>}
             {cur.description && <p>{cur.description}</p>}
-            {cur.link && <p><a href={cur.link} target="_blank" rel="noopener noreferrer">🔗 Open link</a></p>}
+            {cur.link && <p><LinkView value={cur.link} books={books} /></p>}
             {questions.map((f) => (
               <div key={f.id}><button type="button" className="stlink" onClick={() => openFile(f)}>📄 {f.file_name}</button></div>
             ))}
@@ -235,7 +243,7 @@ export default function StudentForm() {
       top={<>
         <div className="wzhead">
           <a className="stbtn small" href={`/students/${sid}`}>← Table</a>
-          <a className="stbtn small" href="/">📚 Library</a>
+          <a className="stbtn small" href={LIBRARY_HREF}>📚 Library</a>
           <b>{student.name} · Student</b>
           <button className="stbtn small" onClick={signOut}>Sign out</button>
         </div>

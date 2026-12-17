@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { BUCKET, STATUSES, addDays, fmtDay, iso, openStored, uploadFiles } from "@/lib/schedule";
+import { LinkPicker } from "@/components/LinkPicker";
+import { LIBRARY_HREF, linkLabel, loadBooks, validLink, type BookRef } from "@/lib/links";
 import { ImageViewer, Thumb, isImg, useRotations } from "@/components/ImageViewer";
 import type { Item, SFile } from "@/components/ScheduleTable";
 import WizardShell, { Screen } from "@/components/WizardShell";
@@ -26,6 +28,8 @@ export default function TeacherForm() {
   const [day, setDay] = useState(iso(new Date()));
   const [items, setItems] = useState<Item[]>([]);
   const [sc, setSc] = useState<SC[]>([]);
+  const [books, setBooks] = useState<BookRef[]>([]);
+  useEffect(() => { loadBooks(supabase).then(setBooks); }, [supabase]);
   const [tab, setTab] = useState<Item["kind"]>("homework");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [step, setStep] = useState(0);
@@ -161,7 +165,7 @@ export default function TeacherForm() {
       if (sameC) c = sameC.chapter;
       setDraft({ ...draft, subject: s, chapter: c });
     }
-    if (step === 2 && draft.link.trim() && !/^https?:\/\//i.test(draft.link.trim()))
+    if (step === 2 && !validLink(draft.link.trim()))
       return setErr("The link must start with http:// or https://");
     if (step < LAST) setStep(step + 1); else save();
   }
@@ -218,7 +222,7 @@ export default function TeacherForm() {
     const chapterAsText = chapMode === "new" || subjMode === "new" || chapters.length === 0;
     const rows: [string, string, number][] = [
       ["Subject", draft.subject, 0], ["Chapter", draft.chapter, 0], ["Description", draft.description, 1],
-      ["Link", draft.link, 2],
+      ["Link", draft.link ? linkLabel(draft.link, books) : "", 2],
       ["Attachment", [...existing.map((f) => f.file_name), ...pending.map((f) => f.name)].join(", "), 3],
       ["Status", draft.status, 4], ["Date", draft.status_date, 5],
     ];
@@ -279,9 +283,8 @@ export default function TeacherForm() {
         </>)}
         {step === 2 && (<>
           <h2 className="wzq">Any link?</h2>
-          <input className="wzin" autoFocus inputMode="url" value={draft.link} placeholder="https://…"
-            onChange={(e) => set("link", e.target.value)} onKeyDown={enter} />
-          <p className="wzhint">Optional. For example a video or quiz page.</p>
+          <LinkPicker live autoFocus value={draft.link} books={books} onChange={(v) => set("link", v)} />
+          <p className="wzhint">Optional. Pick a book from the library for the student to read, or add a new web address.</p>
         </>)}
         {step === 3 && (<>
           <h2 className="wzq">{draft.kind === "homework" ? "Attach the questions" : "Attach a file"}</h2>
@@ -327,7 +330,7 @@ export default function TeacherForm() {
       top={<>
         <div className="wzhead">
           <a className="stbtn small" href={`/students/${sid}`}>← Table</a>
-          <a className="stbtn small" href="/">📚 Library</a>
+          <a className="stbtn small" href={LIBRARY_HREF}>📚 Library</a>
           <b>{student.name} · Teacher</b>
           <button className="stbtn small" onClick={signOut}>Sign out</button>
         </div>

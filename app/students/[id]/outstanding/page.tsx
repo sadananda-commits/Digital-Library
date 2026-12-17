@@ -1,0 +1,108 @@
+"use client";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useParams } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+import { fmtDay, iso } from "@/lib/schedule";
+import { LinkView } from "@/components/LinkPicker";
+import { LIBRARY_HREF, loadBooks, type BookRef } from "@/lib/links";
+
+type Item = {
+  id: string; student_id: string; kind: "class" | "homework"; day: string; position: number;
+  subject: string; chapter: string; description: string; link: string | null; status: string; status_date: string | null;
+};
+const OPEN = ["Assigned", "In Progress", "Partially Done"];
+
+/* Everything not finished yet, by date. Open an item to work on it, or mark it Done (it then leaves the list). */
+export default function Outstanding() {
+  const { id: sid } = useParams<{ id: string }>();
+  const supabase = useMemo(() => createClient(), []);
+  const [ready, setReady] = useState(false);
+  const [uid, setUid] = useState("");
+  const [isGuest, setIsGuest] = useState(true);
+  const [name, setName] = useState("");
+  const [items, setItems] = useState<Item[]>([]);
+  const [books, setBooks] = useState<BookRef[]>([]);
+  const [err, setErr] = useState("");
+  const [busyId, setBusyId] = useState("");
+  const today = iso(new Date());
+  const isTeacher = !!uid && !isGuest;
+
+  const load = useCallback(async () => {
+    const { data: u } = await supabase.auth.getUser();
+    if (!u.user) { setReady(true); return; }
+    setUid(u.user.id); setIsGuest(!!(u.user as any).is_anonymous);
+    const st = await supabase.from("students").select("name").eq("id", sid).maybeSingle();
+    if (st.error || !st.data) { setErr(st.error?.message || "Student not found or no access."); setReady(true); return; }
+    setName((st.data as any).name as string);
+    const it = await supabase.from("schedule_items").select("*").eq("student_id", sid).in("status", OPEN)
+      .order("day").order("kind", { ascending: false }).order("position").order("created_at");
+    if (it.error) setErr(it.error.message);
+    setItems((it.data as any as Item[]) ?? []);
+    setReady(true);
+  }, [supabase, sid]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { loadBooks(supabase).then(setBooks); }, [supabase]);
+
+  /* a student can change the status of homework only (as in the student form); a teacher can change any row */
+  const canFinish = (it: Item) => isTeacher || it.kind === "homework";
+
+  async function markDone(it: Item) {
+    if (!confirm(`Mark "${it.subject || (it.kind === "class" ? "Class" : "Homework")}" as Done?`)) return;
+    setBusyId(it.id); setErr("");
+    const { error } = isTeacher
+      ? await supabase.from("schedule_items").update({ status: "Done", status_date: today }).eq("id", it.id)
+      : await supabase.rpc("student_set_status", { p_item: it.id, p_status: "Done", p_date: today });
+    setBusyId("");
+    if (error) return setErr(error.message);
+    setItems((xs) => xs.filter((x) => x.id !== it.id)); // it goes off the list
+  }
+
+  const openHref = (it: Item) => isTeacher ? `/students/${sid}?day=${it.day}&view=day` : `/students/${sid}/student?day=${it.day}`;
+
+  if (!ready) return <main className="stpage"><p>Loading…</p></main>;
+  if (!uid) return <main className="stpage"><p>Please sign in first. <a href="/login">Go to sign in</a></p></main>;
+  if (!name) return <main className="stpage"><p className="sterr">{err}</p><a href="/students?all=1">← Students</a></main>;
+
+  const days = Array.from(new Set(items.map((i) => i.day)));
+
+  return (
+    <main className="stpage">
+      <div className="sthead">
+        <a href={`/students/${sid}`} className="stbtn">← Study schedule</a>
+        <a href={LIBRARY_HREF} className="stbtn">📚 Library</a>
+        <h2>{name} — Outstanding ({items.length})</h2>
+      </div>
+      {err && <p className="sterr" onClick={() => setErr("")}>{err} (tap to dismiss)</p>}
+      <p className="wzhint">Classes and homework that are Assigned, In Progress or Partially Done, by date. Mark one Done and it leaves this list.</p>
+
+      {items.length === 0 && <p className="stempty">Nothing outstanding. 🎉</p>}
+
+      {days.map((d) => (
+        <section key={d} className="stblock">
+          <h3>{fmtDay(d)}{d < today && <span className="stbadge st-overdue"> Overdue</span>}{d === today && <span className="stbadge st-today"> Today</span>}</h3>
+          <div className="oslist">
+            {items.filter((i) => i.day === d).map((it) => {
+              const cls = "stbadge st-" + it.status.toLowerCase().replace(/ /g, "-");
+              return (
+                <div key={it.id} className="osrow">
+                  <div className="osmain">
+                    <b>{it.kind === "class" ? "📘 Class" : "📝 Homework"} · {it.subject || "(untitled)"}{it.chapter ? ` · ${it.chapter}` : ""}</b>
+                    {it.description && <div className="osdesc">{it.description}</div>}
+                    <div><span className={cls}>{it.status}</span>{it.link && <> · <LinkView value={it.link} books={books} /></>}</div>
+                  </div>
+                  <div className="osact">
+                    <a className="stbtn small" href={openHref(it)}>Open</a>
+                    {canFinish(it)
+                      ? <button className="stbtn small osdone" disabled={busyId === it.id} onClick={() => markDone(it)}>
+                          {busyId === it.id ? "Saving…" : "✔ Mark done"}</button>
+                      : <small className="stnone">Your teacher marks classes</small>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+    </main>
+  );
+}

@@ -348,3 +348,15 @@ textarea.wzin{height:34dvh;min-height:110px;resize:none}
 .thhide{background:none;border:0;cursor:pointer;color:var(--muted);font-size:1em;padding:0 0 0 6px}
 @media(min-width:801px){.sttable{min-width:var(--mw,900px)}}
 .sttable td[data-label="Files"]{min-width:260px}
+
+/* V11: Outstanding page, start page, Outstanding button */
+.stright{margin-left:auto}
+.oslist{display:flex;flex-direction:column;gap:8px}
+.osrow{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;border:1px solid var(--line);background:var(--paper);border-radius:12px;padding:10px 12px}
+.osmain{flex:1;min-width:220px;display:flex;flex-direction:column;gap:4px}
+.osdesc{color:var(--muted);font-size:.9em}
+.osact{display:flex;gap:8px;align-items:center}
+.osdone{background:var(--green);color:#fff}
+.st-overdue{background:#fde8e6;color:#b3261e}
+.st-today{background:#e3f1e5;color:#1f6b36}
+a.lgbigbtn{text-decoration:none;color:inherit}

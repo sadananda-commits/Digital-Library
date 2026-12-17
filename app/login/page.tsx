@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { PIN_LENGTH } from "@/lib/studentAuth";
 import { Screen } from "@/components/WizardShell";
+import { START_HREF } from "@/lib/links";
 
 type Step = "role" | "t-login" | "s-list" | "s-pin";
 type Person = { id: string; name: string };
@@ -32,7 +33,7 @@ export default function Login() {
         // a student session: go straight to the student's screen
         const l = await supabase.from("student_links").select("student_id").limit(1).maybeSingle();
         const sid = (l.data as any)?.student_id as string | undefined;
-        if (sid) { router.replace(`/students/${sid}/student`); return; }
+        if (sid) { router.replace(START_HREF); return; }
         await supabase.auth.signOut();
       } else if (user) setMe({ uid: user.id, email: user.email ?? "" });
       setReady(true);
@@ -42,7 +43,7 @@ export default function Login() {
   /* ---------- teacher ---------- */
   function chooseTeacher() {
     setErr(""); setInfo("");
-    if (me) router.push("/students"); else setStep("t-login");
+    if (me) router.push(START_HREF); else setStep("t-login");
   }
   async function teacherSubmit(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setErr(""); setInfo("");
@@ -51,12 +52,12 @@ export default function Login() {
       setBusy(false);
       if (r.error) return setErr(r.error.message);
       if (!r.data.session) return setInfo("Account created. Please confirm it from your email, then sign in.");
-      router.replace("/students"); return;
+      router.replace(START_HREF); return;
     }
     const r = await supabase.auth.signInWithPassword({ email, password });
     setBusy(false);
     if (r.error) return setErr(r.error.message);
-    router.replace("/students");
+    router.replace(START_HREF);
   }
 
   /* ---------- student ---------- */
@@ -88,7 +89,7 @@ export default function Login() {
     setBusy(false);
     if (r.error) { setPin(""); return setErr(r.error.message); }
     const res = r.data as string;
-    if (res === "ok") { router.push(`/students/${sel.id}/student`); return; }
+    if (res === "ok") { router.push(START_HREF); return; }
     setPin("");
     setErr(res === "locked" ? "Too many wrong tries. Please wait 5 minutes."
       : res === "nopin" ? "Ask your teacher to set a PIN for you."

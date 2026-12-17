@@ -73,6 +73,7 @@ export default function Home() {
     setLayout(lm);
   }
   useEffect(() => { refresh(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  useEffect(() => { if (new URLSearchParams(window.location.search).get("books")) setView("library"); }, []); // "Library" buttons open the full book list
 
   async function submitAuth(e: React.FormEvent) {
     e.preventDefault();
@@ -267,6 +268,7 @@ export default function Home() {
     <aside className={`drawer ${drawer ? "show" : ""}`} aria-hidden={!drawer}>
       <div className="dhead">{Brand}<button className="secondary small" onClick={() => setDrawer(false)}>✕</button></div>
       <div className="duser"><span className="avatar">{initial}</span><div><small>Signed in as</small><br /><b>{user}</b></div></div>
+      <a className="dact" href="/start">🏠 Start page</a>
       <button className="dact" onClick={() => { setDrawer(false); setView("library"); }}>📚 Books ({books.length})</button>
       {!guest && <button className="dact" onClick={() => { setDrawer(false); setModal("add"); }}>＋ Add a book</button>}
       <button className="dact" onClick={openNotes}>📝 My notes</button>

@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { PIN_LENGTH, validPin } from "@/lib/studentAuth";
+import { LIBRARY_HREF } from "@/lib/links";
 
 type Student = { id: string; teacher_id: string; name: string };
 const LAST = "ll.lastStudent"; // last student a teacher opened
@@ -99,7 +100,7 @@ export default function StudentsPage() {
   return (
     <main className="stpage">
       <div className="sthead">
-        <a href="/" className="stbtn">☰ Library</a>
+        <a href={LIBRARY_HREF} className="stbtn">☰ Library</a>
         <h2>Students</h2>
         <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <button className="stbtn stplus" aria-label="Add student" title="Add student" onClick={() => setAdding((v) => !v)}>{adding ? "×" : "+"}</button>

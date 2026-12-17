@@ -2,6 +2,8 @@
 import { useRef, useState, type ChangeEvent } from "react";
 import { STATUSES, prepareFile } from "@/lib/schedule";
 import { Thumb, isImg } from "@/components/ImageViewer";
+import { LinkPicker, LinkView } from "@/components/LinkPicker";
+import type { BookRef } from "@/lib/links";
 
 export type Item = {
   id: string; student_id: string; kind: "class" | "homework"; day: string;
@@ -30,6 +32,7 @@ type Props = {
   rot: Record<string, number>;                        // file id -> turned degrees
   onRotate: (id: string, d: number) => void;
   onView: (title: string, list: SFile[], f: SFile) => void; // full-screen viewer
+  books: BookRef[];                                   // library books for the Link dropdown
   hidden: string[];                                   // hidden column keys
   onToggleCol: (key: string) => void;
 };
@@ -100,24 +103,19 @@ export default function ScheduleTable(p: Props) {
   function field(r: Item, key: "subject" | "chapter" | "description" | "link") {
     const val = (r[key] ?? "") as string;
     if (!p.isTeacher) {
-      if (key === "link" && val)
-        return <a href={val} target="_blank" rel="noopener noreferrer">Open link</a>;
+      if (key === "link") return val ? <LinkView value={val} books={p.books} /> : <span />;
       return <span>{val}</span>;
     }
+    if (key === "link")
+      return <LinkPicker value={val} books={p.books} onChange={(v) => p.onSave(r.id, { link: v || null })} />;
     return (
       <input
         className="stinput"
         defaultValue={val}
-        placeholder={key === "link" ? "https://…" : ""}
         aria-label={key}
         onBlur={(e) => {
           const v = e.target.value.trim();
           if (v === val) return;
-          if (key === "link" && v && !/^https?:\/\//i.test(v)) {
-            alert("Links must start with http:// or https://");
-            e.target.value = val;
-            return;
-          }
           p.onSave(r.id, { [key]: v } as Partial<Item>);
         }}
       />
