@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import ScheduleTable, { Item, SFile } from "@/components/ScheduleTable";
 import { ImageViewer, isImg, useRotations } from "@/components/ImageViewer";
 import { LIBRARY_HREF, loadBooks, type BookRef } from "@/lib/links";
+import SignOutButton from "@/components/SignOutButton";
 
 type Student = { id: string; teacher_id: string; name: string; student_email: string | null };
 type View = "day" | "week" | "month";
@@ -196,12 +197,13 @@ export default function StudentSchedule() {
     : fmt(day, { month: "long", year: "numeric" });
 
   return (
-    <main className="stpage">
+    <main className="stpage stwide">
       <div className="sthead">
         <a href="/students?all=1" className="stbtn" aria-label="Back to students">👥 Students</a>
         <a href={LIBRARY_HREF} className="stbtn">📚 Library</a>
         <h2>{student.name} — Study Schedule</h2>
         <a href={`/students/${sid}/outstanding`} className="stbtn stright">⏳ Outstanding</a>
+        <SignOutButton className="stbtn" />
       </div>
 
       <div className="stlinks">

@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { fmtDay, iso } from "@/lib/schedule";
 import { LinkView } from "@/components/LinkPicker";
 import { LIBRARY_HREF, loadBooks, type BookRef } from "@/lib/links";
+import SignOutButton from "@/components/SignOutButton";
 
 type Item = {
   id: string; student_id: string; kind: "class" | "homework"; day: string; position: number;
@@ -71,6 +72,7 @@ export default function Outstanding() {
         <a href={`/students/${sid}`} className="stbtn">← Study schedule</a>
         <a href={LIBRARY_HREF} className="stbtn">📚 Library</a>
         <h2>{name} — Outstanding ({items.length})</h2>
+        <span className="stright"><SignOutButton className="stbtn" /></span>
       </div>
       {err && <p className="sterr" onClick={() => setErr("")}>{err} (tap to dismiss)</p>}
       <p className="wzhint">Classes and homework that are Assigned, In Progress or Partially Done, by date. Mark one Done and it leaves this list.</p>

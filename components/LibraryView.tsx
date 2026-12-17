@@ -1,4 +1,5 @@
 "use client";
+import SignOutButton from "@/components/SignOutButton";
 import { useState } from "react";
 
 export type Vis = "personal" | "family" | "public";
@@ -63,6 +64,7 @@ export default function LibraryView(p: Props) {
         <input autoFocus value={fname} onChange={e => setFname(e.target.value)} placeholder="Folder name" />
         <button className="small">Create</button></form>
         : <button className="small" onClick={() => setAdding(true)}>＋ New folder</button>}
+      <SignOutButton className="secondary small" />
     </header>
 
     <div className="libbody" onDragOver={e => e.preventDefault()} onDrop={() => drag && moveTo(drag, folder)}>

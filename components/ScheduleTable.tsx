@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent as RPointerEvent } from "react";
 import { STATUSES, prepareFile } from "@/lib/schedule";
 import { Thumb, isImg } from "@/components/ImageViewer";
 import { LinkPicker, LinkView } from "@/components/LinkPicker";
@@ -36,6 +36,11 @@ type Props = {
   hidden: string[];                                   // hidden column keys
   onToggleCol: (key: string) => void;
 };
+
+/* Column widths (px). They fill the screen on a laptop; drag the edge of a header to make a column wider or narrower. */
+const WKEY = "ll.colw";
+const BASE: Record<string, number> = { serial: 64, subject: 130, chapter: 130, description: 240, link: 240, status: 150, files: 300 };
+const MINW = 56;
 
 const COLS: [string, string][] = [
   ["serial", "Serial no"], ["subject", "Subject"], ["chapter", "Chapter"],
@@ -142,7 +147,50 @@ export default function ScheduleTable(p: Props) {
 
   const show = (k: string) => !p.hidden.includes(k);
   const visible = COLS.filter(([k]) => show(k));
-  const mw = 250 + 120 * visible.length;
+
+  /* ----- column widths: fill the available width, remembered after dragging ----- */
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [avail, setAvail] = useState(0);
+  const [widths, setWidths] = useState<Record<string, number>>({});
+  const wref = useRef<Record<string, number>>({});
+  useEffect(() => {
+    const load = () => { try { const w = JSON.parse(localStorage.getItem(WKEY) || "{}"); wref.current = w; setWidths(w); } catch { /* ignore */ } };
+    load();
+    window.addEventListener("ll-colw", load); // the other table changed the widths
+    return () => window.removeEventListener("ll-colw", load);
+  }, []);
+  useEffect(() => {
+    const el = wrapRef.current; if (!el) return;
+    const ro = new ResizeObserver(() => setAvail(el.clientWidth));
+    ro.observe(el); setAvail(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+  const keys = [...visible.map(([k]) => k), "files"];
+  const baseSum = keys.reduce((a, k) => a + BASE[k], 0);
+  const fill = avail > 0 ? Math.max(1, (avail - 2) / baseSum) : 1; // only grow to fill the screen
+  const eff: Record<string, number> = {};
+  keys.forEach((k) => { eff[k] = Math.round(widths[k] ?? BASE[k] * fill); });
+  const total = keys.reduce((a, k) => a + eff[k], 0);
+
+  function startResize(e: RPointerEvent, k: string) {
+    e.preventDefault(); e.stopPropagation();
+    const x0 = e.clientX, w0 = eff[k];
+    const move = (ev: PointerEvent) => {
+      const nw = { ...wref.current, [k]: Math.max(MINW, Math.round(w0 + ev.clientX - x0)) };
+      wref.current = nw; setWidths(nw);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
+      try { localStorage.setItem(WKEY, JSON.stringify(wref.current)); } catch { /* ignore */ }
+      window.dispatchEvent(new Event("ll-colw"));
+    };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+  }
+  function resetWidths() {
+    wref.current = {}; setWidths({});
+    try { localStorage.removeItem(WKEY); } catch { /* ignore */ }
+    window.dispatchEvent(new Event("ll-colw"));
+  }
 
   function canRemove(f: SFile) { return p.isTeacher || f.role === "student" || f.uploader_id === p.uid; }
 
@@ -193,21 +241,24 @@ export default function ScheduleTable(p: Props) {
               {COLS.map(([k, l]) => (
                 <label key={k}><input type="checkbox" checked={show(k)} onChange={() => p.onToggleCol(k)} /> {l}</label>
               ))}
+              <button type="button" className="stlink" onClick={resetWidths}>↔ Reset column widths</button>
             </div>
           </details>
           {p.isTeacher && <button className="stbtn" onClick={p.onAdd}>+ Add row</button>}
         </span>
       </div>
-      <div className="sttablewrap">
-        <table className="sttable" style={{ ["--mw" as any]: mw + "px" }}>
+      <div className="sttablewrap" ref={wrapRef}>
+        <table className="sttable stfixed" style={{ ["--tw" as any]: total + "px" }}>
+          <colgroup>{keys.map((k) => <col key={k} style={{ width: eff[k] }} />)}</colgroup>
           <thead>
             <tr>
               {COLS.filter(([k]) => show(k)).map(([k, l]) => (
                 <th key={k}>{l}
                   <button className="thhide" title={`Hide "${l}"`} aria-label={`Hide ${l}`} onClick={() => p.onToggleCol(k)}>–</button>
+                  <span className="thresize" title="Drag to change the column width" onPointerDown={(e) => startResize(e, k)} />
                 </th>
               ))}
-              <th>Files</th>
+              <th>Files<span className="thresize" title="Drag to change the column width" onPointerDown={(e) => startResize(e, "files")} /></th>
             </tr>
           </thead>
           <tbody>

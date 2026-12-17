@@ -360,3 +360,38 @@ textarea.wzin{height:34dvh;min-height:110px;resize:none}
 .st-overdue{background:#fde8e6;color:#b3261e}
 .st-today{background:#e3f1e5;color:#1f6b36}
 a.lgbigbtn{text-decoration:none;color:inherit}
+
+/* V12: wide schedule table with draggable column edges */
+.stpage.stwide{max-width:none;padding-left:clamp(10px,1.5vw,28px);padding-right:clamp(10px,1.5vw,28px)}
+@media(min-width:701px){
+  .sttable.stfixed{table-layout:fixed;width:var(--tw);min-width:100%}
+  .sttable th{position:relative;padding-right:22px}
+}
+.sttable td,.sttable th{overflow-wrap:anywhere}
+.sttable td .stinput,.sttable td select{width:100%;box-sizing:border-box;min-width:0}
+.sttable td a{overflow-wrap:anywhere}
+.thresize{position:absolute;top:0;right:-3px;width:9px;height:100%;cursor:col-resize;touch-action:none;z-index:2}
+.thresize::after{content:"";position:absolute;top:22%;bottom:22%;left:4px;width:2px;background:var(--line);border-radius:2px}
+.thresize:hover::after{background:var(--green)}
+.stcolsmenu .stlink{text-align:left;margin-top:2px}
+
+/* V12: compact, app-like login and start screens */
+.appshell{min-height:100vh;min-height:100dvh;display:flex;justify-content:center;align-items:flex-start;box-sizing:border-box;
+  padding:calc(12px + env(safe-area-inset-top,0px)) 14px calc(14px + env(safe-area-inset-bottom,0px));background:var(--paper);color:var(--ink)}
+.appcard{width:100%;max-width:440px;margin-top:clamp(0px,5dvh,44px);display:flex;flex-direction:column;gap:10px}
+.apphead{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.apptitle{font-family:"Playfair Display",serif;font-size:1.35em;margin:2px 0 2px}
+.appfoot{display:flex;gap:8px;margin-top:2px}
+.appcard .wzbtn{flex:1;padding:13px}
+.appcard .lgrole{gap:10px}
+.appcard .lgbigbtn{padding:20px 16px;min-height:84px}
+.appcard .lgnames{gap:8px}
+.appcard .lgname{padding:18px 8px;min-height:60px}
+.appcard .lgdots{margin:8px 0}
+.appcard .lgkeys button{padding:12px}
+.appcard .wzlab{display:block;margin:8px 0 4px}
+@keyframes llshine{0%{background-position:100% 0}100%{background-position:-100% 0}}
+.skel{pointer-events:none;border-color:transparent!important;color:transparent;
+  background:linear-gradient(90deg,var(--cream) 25%,var(--line) 50%,var(--cream) 75%);background-size:200% 100%;animation:llshine 1.2s linear infinite}
+.lgbigbtn.skel{height:84px}
+.lgname.skel{height:60px}

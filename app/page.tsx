@@ -1,5 +1,6 @@
 "use client";
 
+import SignOutButton from "@/components/SignOutButton";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -248,7 +249,7 @@ export default function Home() {
     <header className="topbar">
       <button className="menubtn" onClick={() => setDrawer(true)} aria-label="Open menu">☰ <span>Menu</span></button>
       {Brand}
-      <span className="avatar" title={user}>{initial}</span>
+      <span style={{ display: "flex", gap: 8, alignItems: "center" }}><SignOutButton className="secondary small" /><span className="avatar" title={user}>{initial}</span></span>
     </header>
 
     <main className="home">

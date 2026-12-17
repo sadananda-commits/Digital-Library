@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { PIN_LENGTH } from "@/lib/studentAuth";
-import { Screen } from "@/components/WizardShell";
+import AppShell from "@/components/AppShell";
 import { START_HREF } from "@/lib/links";
 
 type Step = "role" | "t-login" | "s-list" | "s-pin";
@@ -20,6 +20,7 @@ export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [names, setNames] = useState<Person[]>([]);
+  const [namesState, setNamesState] = useState<"idle" | "loading" | "done" | "error">("idle"); // names load in the background
   const [sel, setSel] = useState<Person | null>(null);
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
@@ -39,6 +40,16 @@ export default function Login() {
       setReady(true);
     })();
   }, [supabase, router]);
+
+  /* progressive loading: fetch the student names in the background so they are ready when "Student" is tapped */
+  const fetchNames = useCallback(async () => {
+    setNamesState("loading");
+    const r = await supabase.rpc("login_students");
+    if (r.error) { setErr(r.error.message); setNamesState("error"); return; }
+    setNames((r.data as any as Person[]) ?? []);
+    setNamesState("done");
+  }, [supabase]);
+  useEffect(() => { if (ready) fetchNames(); }, [ready, fetchNames]);
 
   /* ---------- teacher ---------- */
   function chooseTeacher() {
@@ -61,11 +72,9 @@ export default function Login() {
   }
 
   /* ---------- student ---------- */
-  async function chooseStudent() {
+  function chooseStudent() {
     setErr(""); setInfo(""); setStep("s-list");
-    const r = await supabase.rpc("login_students");
-    if (r.error) setErr(r.error.message);
-    setNames((r.data as any as Person[]) ?? []);
+    if (namesState === "idle" || namesState === "error") fetchNames();
   }
   async function pickName(n: Person) {
     setBusy(true); setErr("");
@@ -117,35 +126,31 @@ export default function Login() {
     await supabase.auth.signOut(); setMe(null); setStep("role"); setErr(""); setInfo("");
   }
 
-  const top = (title: string) => (
-    <>
-      <div className="lgbrand">📚 <b>Little Library</b></div>
-      <h2 className="wzq" style={{ marginTop: 10 }}>{title}</h2>
-    </>
-  );
   const backTo = (to: Step, label = "← Back") => (
     <button type="button" className="wzbtn ghost" onClick={() => { setErr(""); setInfo(""); setStep(to); }}>{label}</button>
   );
 
-  if (!ready) return <main className="wzwrap"><p>Loading…</p></main>;
-
   if (step === "role") return (
-    <Screen top={top("Who is logging in?")}
-      bottom={me ? <button type="button" className="wzbtn ghost" onClick={signOut}>Sign out</button> : undefined}>
-      <div className="wzcenter lgrole">
-        <button className="lgbigbtn" onClick={chooseTeacher}>
-          <span className="ico">👩‍🏫</span><span>I am a Teacher<small>{me ? `Continue as ${me.email}` : "Sign in or register with your email"}</small></span>
-        </button>
-        <button className="lgbigbtn" onClick={chooseStudent}>
-          <span className="ico">🎓</span><span>I am a Student<small>Tap your name, then your PIN</small></span>
-        </button>
+    <AppShell title="Who is logging in?"
+      right={me ? <button type="button" className="stbtn small" onClick={signOut}>Sign out</button> : undefined}>
+      <div className="lgrole">
+        {!ready ? (<>
+          <div className="lgbigbtn skel" aria-hidden /><div className="lgbigbtn skel" aria-hidden />
+        </>) : (<>
+          <button className="lgbigbtn" onClick={chooseTeacher}>
+            <span className="ico">👩‍🏫</span><span>I am a Teacher<small>{me ? `Continue as ${me.email}` : "Sign in or register with your email"}</small></span>
+          </button>
+          <button className="lgbigbtn" onClick={chooseStudent}>
+            <span className="ico">🎓</span><span>I am a Student<small>Tap your name, then your PIN</small></span>
+          </button>
+        </>)}
       </div>
-    </Screen>
+    </AppShell>
   );
 
   if (step === "t-login") return (
-    <Screen top={top(mode === "in" ? "Teacher sign in" : "New teacher account")} bottom={backTo("role")}>
-      <form className="wzcenter" onSubmit={teacherSubmit}>
+    <AppShell title={mode === "in" ? "Teacher sign in" : "New teacher account"} footer={backTo("role")}>
+      <form onSubmit={teacherSubmit}>
         <label className="wzlab">Email</label>
         <input className="wzin" type="email" autoComplete="username" required value={email}
           onChange={(e) => setEmail(e.target.value)} />
@@ -154,38 +159,38 @@ export default function Login() {
           required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} />
         {err && <p className="sterr">{err}</p>}
         {info && <p className="wztoast">{info}</p>}
-        <button className="wzbtn" style={{ width: "100%", marginTop: 14 }} disabled={busy}>
+        <button className="wzbtn" style={{ width: "100%", marginTop: 12 }} disabled={busy}>
           {busy ? "Please wait…" : mode === "in" ? "Sign in" : "Create account"}
         </button>
-        <p className="wzhint center">
+        <p className="wzhint center" style={{ marginTop: 12 }}>
           {mode === "in" ? "New here?" : "Already registered?"}{" "}
           <button type="button" className="stlink" onClick={() => { setMode(mode === "in" ? "up" : "in"); setErr(""); setInfo(""); }}>
             {mode === "in" ? "Create a teacher account" : "Sign in"}
           </button>
         </p>
       </form>
-    </Screen>
+    </AppShell>
   );
 
   if (step === "s-list") return (
-    <Screen top={top("Tap your name")} bottom={backTo("role")}>
-      <div className="wzcenter">
-        <div className="lgnames">
-          {names.map((n) => (
+    <AppShell title="Tap your name" footer={backTo("role")}>
+      <div className="lgnames">
+        {namesState === "loading" || namesState === "idle"
+          ? [0, 1, 2, 3].map((i) => <div key={i} className="lgname skel" aria-hidden />)
+          : names.map((n) => (
             <button key={n.id} className="lgname" disabled={busy} onClick={() => pickName(n)}>{n.name}</button>
           ))}
-        </div>
-        {names.length === 0 && !err && <p className="wzhint center">No students found. Ask your teacher to add you and set a PIN.</p>}
-        {busy && <p className="wzhint center">One moment…</p>}
-        {err && <p className="sterr">{err}</p>}
       </div>
-    </Screen>
+      {namesState === "done" && names.length === 0 && !err && <p className="wzhint center">No students found. Ask your teacher to add you and set a PIN.</p>}
+      {busy && <p className="wzhint center">One moment…</p>}
+      {err && <p className="sterr">{err}</p>}
+    </AppShell>
   );
 
   return (
-    <Screen top={top(sel ? `Hello ${sel.name}` : "PIN")} bottom={backTo("s-list", "← Not me")}>
-      <div className="wzcenter lgwho">
-        <p className="wzhint center">Type your {PIN_LENGTH}-digit PIN</p>
+    <AppShell title={sel ? `Hello ${sel.name}` : "PIN"} footer={backTo("s-list", "← Not me")}>
+      <div className="lgwho">
+        <p className="wzhint center" style={{ marginTop: 0 }}>Type your {PIN_LENGTH}-digit PIN</p>
         <div className="lgdots">{Array.from({ length: PIN_LENGTH }, (_, i) => <i key={i} className={i < pin.length ? "on" : ""} />)}</div>
         {err && <p className="sterr center">{err}</p>}
         <div className="lgkeys">
@@ -196,6 +201,6 @@ export default function Login() {
         </div>
         {busy && <p className="wzhint center">Checking…</p>}
       </div>
-    </Screen>
+    </AppShell>
   );
 }
