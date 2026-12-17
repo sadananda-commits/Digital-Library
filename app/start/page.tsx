@@ -34,11 +34,11 @@ export default function Start() {
   return (
     <AppShell title={guest && name ? `Hello ${name}` : "Welcome"} right={<SignOutButton />}>
       <div className="lgrole">
-        <a className="lgbigbtn" href={LIBRARY_HREF}>
+        <a className="lgbigbtn tile-a" href={LIBRARY_HREF}>
           <span className="ico">📚</span><span>Go to Library<small>All books</small></span>
         </a>
         {ready ? (
-          <a className="lgbigbtn" href={guest ? `/students/${sid}` : "/students"}>
+          <a className="lgbigbtn tile-b" href={guest ? `/students/${sid}` : "/students"}>
             <span className="ico">🗓️</span><span>Go to Study Schedule<small>{guest ? "Classes and homework" : "Students, classes and homework"}</small></span>
           </a>
         ) : <div className="lgbigbtn skel" aria-hidden />}

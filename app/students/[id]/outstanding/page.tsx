@@ -7,6 +7,7 @@ const plusDays = (d: string, n: number) => { const [y, m, dd] = d.split("-").map
 import { LinkView } from "@/components/LinkPicker";
 import { LIBRARY_HREF, loadBooks, type BookRef } from "@/lib/links";
 import SignOutButton from "@/components/SignOutButton";
+import { STATUS_ICON, avClass, initial, subjectIcon } from "@/lib/ui";
 
 type Item = {
   id: string; student_id: string; kind: "class" | "homework"; day: string; position: number;
@@ -100,7 +101,7 @@ export default function Outstanding() {
       <div className="sthead">
         <a href={`/students/${sid}`} className="stbtn">← Study schedule</a>
         <a href={LIBRARY_HREF} className="stbtn">📚 Library</a>
-        <h2>{name} — Outstanding ({items.length})</h2>
+        <h2 className="herotitle"><span className={"avt " + avClass(name)}>{initial(name)}</span><span>{name}<small>Outstanding · {items.length}</small></span></h2>
         <span className="stright"><SignOutButton className="stbtn" /></span>
       </div>
       {err && <p className="sterr" onClick={() => setErr("")}>{err} (tap to dismiss)</p>}
@@ -111,16 +112,17 @@ export default function Outstanding() {
 
       {days.map((d) => (
         <section key={d} className="stblock">
-          <h3>{fmtDay(d)}{d < today && <span className="stbadge st-overdue"> Overdue</span>}{d === today && <span className="stbadge st-today"> Today</span>}</h3>
+          <h3 className="osday"><span className="dpill">📅 {fmtDay(d)}</span>{d < today && <span className="stbadge st-overdue">⚠️ Overdue</span>}{d === today && <span className="stbadge st-today">⭐ Today</span>}</h3>
           <div className="oslist">
             {items.filter((i) => i.day === d).map((it) => {
               const cls = "stbadge st-" + it.status.toLowerCase().replace(/ /g, "-");
               return (
-                <div key={it.id} className="osrow">
+                <div key={it.id} className={`osrow k-${it.kind}${it.day < today ? " overdue" : ""}`}>
+                  <span className="osico">{subjectIcon(it.subject, it.kind)}</span>
                   <div className="osmain">
-                    <b>{it.kind === "class" ? "📘 Class" : "📝 Homework"} · {it.subject || "(untitled)"}{it.chapter ? ` · ${it.chapter}` : ""}</b>
+                    <b>{it.subject || "(untitled)"}{it.chapter ? ` · ${it.chapter}` : ""} <span className={"kind " + it.kind}>{it.kind === "class" ? "Class" : "Homework"}</span></b>
                     {it.description && <div className="osdesc">{it.description}</div>}
-                    <div><span className={cls}>{it.status}</span>{it.link && <> · <LinkView value={it.link} books={books} /></>}</div>
+                    <div><span className={cls}>{STATUS_ICON[it.status]} {it.status}</span>{it.link && <> · <LinkView value={it.link} books={books} /></>}</div>
                   </div>
                   <div className="osact">
                     <a className="stbtn small" href={openHref(it)}>Open</a>

@@ -4,6 +4,7 @@ import { STATUSES, prepareFile } from "@/lib/schedule";
 import { Thumb, isImg } from "@/components/ImageViewer";
 import { LinkPicker, LinkView } from "@/components/LinkPicker";
 import type { BookRef } from "@/lib/links";
+import { STATUS_ICON, subjectIcon } from "@/lib/ui";
 
 export type Item = {
   id: string; student_id: string; kind: "class" | "homework"; day: string;
@@ -39,8 +40,10 @@ type Props = {
 
 /* Column widths (px). They fill the screen on a laptop; drag the edge of a header to make a column wider or narrower. */
 const WKEY = "ll.colw";
-const BASE: Record<string, number> = { serial: 64, subject: 130, chapter: 130, description: 240, link: 240, status: 150, files: 300 };
+const BASE: Record<string, number> = { serial: 56, subject: 175, chapter: 145, description: 220, link: 220, status: 165, files: 280 };
 const MINW = 56;
+
+const HICON: Record<string, string> = { serial: "#", subject: "📚", chapter: "📖", description: "📝", link: "🔗", status: "🚦", files: "📎" };
 
 const COLS: [string, string][] = [
   ["serial", "Serial no"], ["subject", "Subject"], ["chapter", "Chapter"],
@@ -130,12 +133,12 @@ export default function ScheduleTable(p: Props) {
   function statusCell(r: Item) {
     const cls = "stbadge st-" + (r.status || "").toLowerCase().replace(/ /g, "-");
     if (!p.isTeacher)
-      return (<div><span className={cls}>{r.status}</span>{r.status_date && <div><small>Date: {r.status_date}</small></div>}</div>);
+      return (<div><span className={cls}>{STATUS_ICON[r.status]} {r.status}</span>{r.status_date && <div><small>Date: {r.status_date}</small></div>}</div>);
     return (
       <div>
         <select className="stinput" aria-label="Status" defaultValue={r.status}
           onChange={(e) => p.onSave(r.id, { status: e.target.value })}>
-          {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+          {STATUSES.map((s) => <option key={s} value={s}>{STATUS_ICON[s]} {s}</option>)}
         </select>
         <label className="stdate">Date
           <input type="date" className="stinput" defaultValue={r.status_date ?? ""}
@@ -231,9 +234,9 @@ export default function ScheduleTable(p: Props) {
   }
 
   return (
-    <section className="stblock">
+    <section className={`stblock k-${p.kind}`}>
       <div className="sthead">
-        <h3>{p.title}</h3>
+        <h3><span className="kico">{p.kind === "class" ? "📘" : "📝"}</span>{p.title}<span className="kcount">{p.rows.length}</span></h3>
         <span className="sthact">
           <details className="stcols">
             <summary>⚙ Columns{p.hidden.length ? ` (${p.hidden.length} hidden)` : ""}</summary>
@@ -253,12 +256,12 @@ export default function ScheduleTable(p: Props) {
           <thead>
             <tr>
               {COLS.filter(([k]) => show(k)).map(([k, l]) => (
-                <th key={k}>{l}
+                <th key={k} title={l}><span className="thico">{HICON[k]}</span>{k === "serial" ? "" : l}
                   <button className="thhide" title={`Hide "${l}"`} aria-label={`Hide ${l}`} onClick={() => p.onToggleCol(k)}>–</button>
                   <span className="thresize" title="Drag to change the column width" onPointerDown={(e) => startResize(e, k)} />
                 </th>
               ))}
-              <th>Files<span className="thresize" title="Drag to change the column width" onPointerDown={(e) => startResize(e, "files")} /></th>
+              <th><span className="thico">{HICON.files}</span>Files<span className="thresize" title="Drag to change the column width" onPointerDown={(e) => startResize(e, "files")} /></th>
             </tr>
           </thead>
           <tbody>
@@ -270,9 +273,9 @@ export default function ScheduleTable(p: Props) {
               const teacherFiles = fs.filter((f) => f.role === "teacher");
               const studentFiles = fs.filter((f) => f.role === "student");
               return (
-                <tr key={r.id}>
-                  {show("serial") && <td data-label="Serial no">{i + 1}</td>}
-                  {show("subject") && <td data-label="Subject">{field(r, "subject")}</td>}
+                <tr key={r.id} data-st={r.status}>
+                  {show("serial") && <td data-label="Serial no"><span className="sno">{i + 1}</span></td>}
+                  {show("subject") && <td data-label="Subject"><div className="subj"><span className="sico">{subjectIcon(r.subject, r.kind)}</span><div className="subjin">{field(r, "subject")}</div></div></td>}
                   {show("chapter") && <td data-label="Chapter">{field(r, "chapter")}</td>}
                   {show("description") && <td data-label="Short description">{field(r, "description")}</td>}
                   {show("link") && <td data-label="Link">{field(r, "link")}</td>}

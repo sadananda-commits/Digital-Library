@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { PIN_LENGTH, validPin } from "@/lib/studentAuth";
 import { LIBRARY_HREF } from "@/lib/links";
+import { avClass, initial } from "@/lib/ui";
 
 type Student = { id: string; teacher_id: string; name: string };
 const LAST = "ll.lastStudent"; // last student a teacher opened
@@ -126,8 +127,9 @@ export default function StudentsPage() {
         {list.map((s) => (
           <div key={s.id} className="strow">
             <a href={`/students/${s.id}`} onClick={() => { try { localStorage.setItem(LAST, s.id); } catch {} }}>
+              <span className={"avt " + avClass(s.name)}>{initial(s.name)}</span>
               <strong>{s.name}</strong>
-              {!withPin.has(s.id) && <small>no PIN yet</small>}
+              {!withPin.has(s.id) && <small>🔑 no PIN yet</small>}
             </a>
             <button className="stmore" aria-label={`More for ${s.name}`} title="More"
               onClick={(e) => { e.stopPropagation(); setMenu(menu === s.id ? null : s.id); }}>⋯</button>

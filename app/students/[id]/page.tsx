@@ -6,6 +6,7 @@ import ScheduleTable, { Item, SFile } from "@/components/ScheduleTable";
 import { ImageViewer, isImg, useRotations } from "@/components/ImageViewer";
 import { LIBRARY_HREF, loadBooks, type BookRef } from "@/lib/links";
 import SignOutButton from "@/components/SignOutButton";
+import { avClass, initial, subjectIcon } from "@/lib/ui";
 
 type Student = { id: string; teacher_id: string; name: string; student_email: string | null };
 type View = "day" | "week" | "month";
@@ -201,7 +202,8 @@ export default function StudentSchedule() {
       <div className="sthead">
         <a href="/students?all=1" className="stbtn" aria-label="Back to students">👥 Students</a>
         <a href={LIBRARY_HREF} className="stbtn">📚 Library</a>
-        <h2>{student.name} — Study Schedule</h2>
+        <h2 className="herotitle"><span className={"avt " + avClass(student.name)}>{initial(student.name)}</span>
+          <span>{student.name}<small>Study Schedule</small></span></h2>
         <a href={`/students/${sid}/outstanding`} className="stbtn stright">⏳ Outstanding</a>
         <SignOutButton className="stbtn" />
       </div>
@@ -221,12 +223,11 @@ export default function StudentSchedule() {
         <button className="stbtn" onClick={() => setDay(today)}>Today</button>
         <button className="stbtn" onClick={() => step(1)} aria-label="Next">›</button>
         <strong className="sttitle">{title}</strong>
-        <select className="stinput stsel" value={view} aria-label="Calendar view"
-          onChange={(e) => setView(e.target.value as View)}>
-          <option value="day">Day view</option>
-          <option value="week">Week view</option>
-          <option value="month">Month view</option>
-        </select>
+        <div className="seg" role="group" aria-label="Calendar view">
+          {([["day", "📅 Day"], ["week", "🗓️ Week"], ["month", "🗂️ Month"]] as [View, string][]).map(([v, l]) => (
+            <button key={v} type="button" className={view === v ? "on" : ""} onClick={() => setView(v)}>{l}</button>
+          ))}
+        </div>
       </div>
       {err && <p className="sterr" onClick={() => setErr("")}>{err} (tap to dismiss)</p>}
 
@@ -250,9 +251,9 @@ export default function StudentSchedule() {
           {Array.from({ length: 7 }, (_, i) => addDays(from, i)).map((d) => (
             <button key={d} className={"stday" + (d === today ? " today" : "")} onClick={() => openDay(d)}>
               <b>{fmt(d, { weekday: "short", day: "numeric" })}</b>
-              {byDay(d).length === 0 && <small>—</small>}
+              {byDay(d).length === 0 && <small className="free">Free day</small>}
               {byDay(d).map((i) => (
-                <small key={i.id}>{i.kind === "class" ? "📘" : "📝"} {i.subject || "(untitled)"}{i.chapter ? ` · ${i.chapter}` : ""}</small>
+                <span key={i.id} className={"chip " + i.kind} title={i.description || undefined}>{subjectIcon(i.subject, i.kind)} {i.subject || "(untitled)"}{i.chapter ? ` · ${i.chapter}` : ""}</span>
               ))}
             </button>
           ))}
@@ -270,8 +271,8 @@ export default function StudentSchedule() {
               <button key={d} className={"stcell" + (d === today ? " today" : "") + (other ? " other" : "")}
                 onClick={() => openDay(d)}>
                 <span>{parse(d).getDate()}</span>
-                {c > 0 && <small>📘 {c}</small>}
-                {h > 0 && <small>📝 {h}</small>}
+                {c > 0 && <small className="mb class">📘 {c}</small>}
+                {h > 0 && <small className="mb homework">📝 {h}</small>}
               </button>
             );
           })}

@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { PIN_LENGTH } from "@/lib/studentAuth";
 import AppShell from "@/components/AppShell";
+import { avClass, initial } from "@/lib/ui";
 import { START_HREF } from "@/lib/links";
 
 type Step = "role" | "t-login" | "s-list" | "s-pin";
@@ -137,10 +138,10 @@ export default function Login() {
         {!ready ? (<>
           <div className="lgbigbtn skel" aria-hidden /><div className="lgbigbtn skel" aria-hidden />
         </>) : (<>
-          <button className="lgbigbtn" onClick={chooseTeacher}>
+          <button className="lgbigbtn tile-a" onClick={chooseTeacher}>
             <span className="ico">👩‍🏫</span><span>I am a Teacher<small>{me ? `Continue as ${me.email}` : "Sign in or register with your email"}</small></span>
           </button>
-          <button className="lgbigbtn" onClick={chooseStudent}>
+          <button className="lgbigbtn tile-b" onClick={chooseStudent}>
             <span className="ico">🎓</span><span>I am a Student<small>Tap your name, then your PIN</small></span>
           </button>
         </>)}
@@ -178,7 +179,7 @@ export default function Login() {
         {namesState === "loading" || namesState === "idle"
           ? [0, 1, 2, 3].map((i) => <div key={i} className="lgname skel" aria-hidden />)
           : names.map((n) => (
-            <button key={n.id} className="lgname" disabled={busy} onClick={() => pickName(n)}>{n.name}</button>
+            <button key={n.id} className="lgname" disabled={busy} onClick={() => pickName(n)}><span className={"lgav " + avClass(n.name)}>{initial(n.name)}</span><span>{n.name}</span></button>
           ))}
       </div>
       {namesState === "done" && names.length === 0 && !err && <p className="wzhint center">No students found. Ask your teacher to add you and set a PIN.</p>}

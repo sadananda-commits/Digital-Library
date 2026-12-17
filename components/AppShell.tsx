@@ -8,7 +8,7 @@ export default function AppShell({ title, right, children, footer }: {
     <div className="appshell">
       <div className="appcard">
         <div className="apphead">
-          <div className="lgbrand">📚 <b>Little Library</b></div>
+          <div className="lgbrand"><span className="lgmark">📚</span><b>Little Library</b></div>
           {right}
         </div>
         {title && <h2 className="apptitle">{title}</h2>}
