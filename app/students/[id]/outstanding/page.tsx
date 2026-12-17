@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { fmtDay, iso } from "@/lib/schedule";
+const plusDays = (d: string, n: number) => { const [y, m, dd] = d.split("-").map(Number); const x = new Date(y, m - 1, dd); x.setDate(x.getDate() + n); return iso(x); };
 import { LinkView } from "@/components/LinkPicker";
 import { LIBRARY_HREF, loadBooks, type BookRef } from "@/lib/links";
 import SignOutButton from "@/components/SignOutButton";
@@ -25,6 +26,9 @@ export default function Outstanding() {
   const [books, setBooks] = useState<BookRef[]>([]);
   const [err, setErr] = useState("");
   const [busyId, setBusyId] = useState("");
+  const [moveId, setMoveId] = useState(""); // row whose "move to another day" panel is open
+  const [moveTo, setMoveTo] = useState("");
+  const [note, setNote] = useState("");
   const today = iso(new Date());
   const isTeacher = !!uid && !isGuest;
 
@@ -58,6 +62,31 @@ export default function Outstanding() {
     setItems((xs) => xs.filter((x) => x.id !== it.id)); // it goes off the list
   }
 
+  async function moveItem(it: Item) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(moveTo)) return setErr("Choose a date.");
+    if (moveTo === it.day) { setMoveId(""); return; }
+    setBusyId(it.id); setErr(""); setNote("");
+    let error: { message: string } | null = null;
+    if (isTeacher) {
+      // next free position on the new day, so the row goes to the end of that day's list
+      const last = await supabase.from("schedule_items").select("position").eq("student_id", sid).eq("day", moveTo).eq("kind", it.kind)
+        .order("position", { ascending: false }).limit(1).maybeSingle();
+      const pos = (((last.data as any)?.position as number | undefined) ?? 0) + 1;
+      ({ error } = await supabase.from("schedule_items").update({ day: moveTo, position: pos }).eq("id", it.id));
+    } else {
+      ({ error } = await supabase.rpc("student_move_homework", { p_item: it.id, p_day: moveTo }));
+    }
+    setBusyId("");
+    if (error) return setErr(error.message);
+    setMoveId("");
+    setNote(`Moved to ${fmtDay(moveTo)}.`);
+    load(); // the item (with its files) now sits under its new date
+  }
+  const openMove = (it: Item) => {
+    if (moveId === it.id) { setMoveId(""); return; }
+    setMoveId(it.id); setMoveTo(plusDays(it.day < today ? today : it.day, 1)); // default: the next day
+  };
+
   const openHref = (it: Item) => isTeacher ? `/students/${sid}?day=${it.day}&view=day` : `/students/${sid}/student?day=${it.day}`;
 
   if (!ready) return <main className="stpage"><p>Loading…</p></main>;
@@ -75,6 +104,7 @@ export default function Outstanding() {
         <span className="stright"><SignOutButton className="stbtn" /></span>
       </div>
       {err && <p className="sterr" onClick={() => setErr("")}>{err} (tap to dismiss)</p>}
+      {note && <p className="stnote" onClick={() => setNote("")}>{note}</p>}
       <p className="wzhint">Classes and homework that are Assigned, In Progress or Partially Done, by date. Mark one Done and it leaves this list.</p>
 
       {items.length === 0 && <p className="stempty">Nothing outstanding. 🎉</p>}
@@ -94,11 +124,23 @@ export default function Outstanding() {
                   </div>
                   <div className="osact">
                     <a className="stbtn small" href={openHref(it)}>Open</a>
+                    {canFinish(it) && <button className="stbtn small" onClick={() => openMove(it)}>📅 Move</button>}
                     {canFinish(it)
                       ? <button className="stbtn small osdone" disabled={busyId === it.id} onClick={() => markDone(it)}>
                           {busyId === it.id ? "Saving…" : "✔ Mark done"}</button>
                       : <small className="stnone">Your teacher marks classes</small>}
                   </div>
+                  {moveId === it.id && (
+                    <div className="osmove">
+                      <label>Move to
+                        <input type="date" className="stinput" value={moveTo} onChange={(e) => setMoveTo(e.target.value)} />
+                      </label>
+                      <button className="stbtn small" onClick={() => setMoveTo(plusDays(today, 1))}>Tomorrow</button>
+                      <button className="stbtn small osdone" disabled={busyId === it.id} onClick={() => moveItem(it)}>
+                        {busyId === it.id ? "Moving…" : "Move"}</button>
+                      <button className="stbtn small" onClick={() => setMoveId("")}>Cancel</button>
+                    </div>
+                  )}
                 </div>
               );
             })}

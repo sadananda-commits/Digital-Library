@@ -395,3 +395,17 @@ a.lgbigbtn{text-decoration:none;color:inherit}
   background:linear-gradient(90deg,var(--cream) 25%,var(--line) 50%,var(--cream) 75%);background-size:200% 100%;animation:llshine 1.2s linear infinite}
 .lgbigbtn.skel{height:84px}
 .lgname.skel{height:60px}
+
+/* V13: full-screen photo viewer with small floating icons */
+.lv{position:fixed;inset:0;z-index:1000;background:#000;color:#fff}
+.lvstage{position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab;user-select:none}
+.lvimg{position:absolute;max-width:none;object-fit:contain;transform-origin:center;-webkit-user-drag:none;pointer-events:none}
+.lvtop{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:calc(8px + env(safe-area-inset-top,0px)) 10px 0;pointer-events:none}
+.lvtop>*{pointer-events:auto}
+.lvtitle{flex:1;min-width:0;text-align:center;font-size:.8em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-shadow:0 1px 3px #000}
+.lvbar{position:absolute;left:50%;bottom:calc(10px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:flex;gap:6px;padding:6px 8px;border-radius:999px;background:rgba(0,0,0,.45);backdrop-filter:blur(6px)}
+.lvb{width:40px;height:40px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font:inherit;font-size:1.3em;line-height:1;cursor:pointer;padding:0}
+.lvb:disabled{opacity:.35}
+.lvb:hover:not(:disabled){background:rgba(255,255,255,.25)}
+.osmove{flex-basis:100%;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-top:8px;border-top:1px dashed var(--line)}
+.osmove label{display:flex;gap:6px;align-items:center;font-size:.9em}
