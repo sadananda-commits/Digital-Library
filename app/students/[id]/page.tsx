@@ -204,7 +204,8 @@ export default function StudentSchedule() {
         <a href={LIBRARY_HREF} className="stbtn">📚 Library</a>
         <h2 className="herotitle"><span className={"avt " + avClass(student.name)}>{initial(student.name)}</span>
           <span>{student.name}<small>Study Schedule</small></span></h2>
-        <a href={`/students/${sid}/outstanding`} className="stbtn stright">⏳ Outstanding</a>
+        <a href={`/students/${sid}/topics`} className="stbtn stright">📋 Topics Covered</a>
+        <a href={`/students/${sid}/outstanding`} className="stbtn">⏳ Outstanding</a>
         <SignOutButton className="stbtn" />
       </div>
 

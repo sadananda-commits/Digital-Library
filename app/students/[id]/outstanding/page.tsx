@@ -15,7 +15,7 @@ type Item = {
 };
 const OPEN = ["Assigned", "In Progress", "Partially Done"];
 
-/* Everything not finished yet, by date. Open an item to work on it, or mark it Done (it then leaves the list). */
+/* Homework not finished yet, by date. Open an item to work on it, or mark it Done (it then leaves the list). */
 export default function Outstanding() {
   const { id: sid } = useParams<{ id: string }>();
   const supabase = useMemo(() => createClient(), []);
@@ -40,7 +40,7 @@ export default function Outstanding() {
     const st = await supabase.from("students").select("name").eq("id", sid).maybeSingle();
     if (st.error || !st.data) { setErr(st.error?.message || "Student not found or no access."); setReady(true); return; }
     setName((st.data as any).name as string);
-    const it = await supabase.from("schedule_items").select("*").eq("student_id", sid).in("status", OPEN)
+    const it = await supabase.from("schedule_items").select("*").eq("student_id", sid).eq("kind", "homework").in("status", OPEN)
       .order("day").order("kind", { ascending: false }).order("position").order("created_at");
     if (it.error) setErr(it.error.message);
     setItems((it.data as any as Item[]) ?? []);
@@ -102,11 +102,11 @@ export default function Outstanding() {
         <a href={`/students/${sid}`} className="stbtn">← Study schedule</a>
         <a href={LIBRARY_HREF} className="stbtn">📚 Library</a>
         <h2 className="herotitle"><span className={"avt " + avClass(name)}>{initial(name)}</span><span>{name}<small>Outstanding · {items.length}</small></span></h2>
-        <span className="stright"><SignOutButton className="stbtn" /></span>
+        <span className="stright" style={{ display: "flex", gap: 8 }}><a className="stbtn" href={`/students/${sid}/topics`}>📋 Topics Covered</a><SignOutButton className="stbtn" /></span>
       </div>
       {err && <p className="sterr" onClick={() => setErr("")}>{err} (tap to dismiss)</p>}
       {note && <p className="stnote" onClick={() => setNote("")}>{note}</p>}
-      <p className="wzhint">Classes and homework that are Assigned, In Progress or Partially Done, by date. Mark one Done and it leaves this list.</p>
+      <p className="wzhint">Homework that is Assigned, In Progress or Partially Done, by date. Mark one Done and it leaves this list. (Classes are on the Topics Covered page.)</p>
 
       {items.length === 0 && <p className="stempty">Nothing outstanding. 🎉</p>}
 

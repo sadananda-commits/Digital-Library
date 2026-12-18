@@ -603,3 +603,24 @@ a.lgbigbtn{color:#fff}
 .osmain a:hover{text-decoration:underline}
 .stpage>.sthead .stplus{width:40px;height:40px;padding:0;justify-content:center;font-size:1.5rem;line-height:1}
 .sttable td .stinput,.sttable td select{font-size:.92em}
+
+/* V15: wrapping text boxes, Topics Covered page */
+.stwrap{display:block;resize:none;overflow:hidden;line-height:1.4;min-height:38px;white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit}
+.wraptext{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4}
+.tctable{min-width:0!important}
+.tcbar{align-items:center;justify-content:space-between}
+.tcrange{display:flex;gap:10px;flex-wrap:wrap}
+.tcrange label{display:flex;align-items:center;gap:6px;font-weight:600;font-size:.88em;color:var(--muted);margin:0}
+.tcrange .stinput{width:auto}
+.tcbar .seg{flex-wrap:wrap}
+.tcsum{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+.tcstate{display:inline-block;font-size:.76em;font-weight:700;border-radius:999px;padding:4px 10px;white-space:nowrap}
+.tcstate.covered{background:#d1fae5;color:#047857}.tcstate.today{background:#dcfce7;color:#15803d}.tcstate.upcoming{background:#dbeafe;color:#1d4ed8}
+.tcday td{background:linear-gradient(90deg,#eef2ff,#fff);padding:10px 12px}
+.tcday.today td{background:linear-gradient(90deg,#e0e7ff,#fdf2f8)}
+.tcday td>*{margin-right:8px;vertical-align:middle}
+.tcopen{float:right;font-weight:600;color:var(--p1);text-decoration:none;font-size:.85em}
+@media(max-width:700px){.tcsum{margin-left:0}.tcopen{float:none;display:inline-block}}
+.tctable th:nth-child(1){width:190px}.tctable th:nth-child(2){width:140px}.tctable th:nth-child(4){width:160px}.tctable th:nth-child(5){width:150px}
+.tctable td{overflow-wrap:break-word}
+@media(max-width:700px){.tctable th{width:auto!important}}
