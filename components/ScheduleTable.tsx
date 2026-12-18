@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent as RPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type PointerEvent as RPointerEvent } from "react";
 import { STATUSES, prepareFile } from "@/lib/schedule";
 import { Thumb, isImg } from "@/components/ImageViewer";
 import { LinkPicker, LinkView } from "@/components/LinkPicker";
@@ -40,7 +40,7 @@ type Props = {
 
 /* Column widths (px). They fill the screen on a laptop; drag the edge of a header to make a column wider or narrower. */
 const WKEY = "ll.colw";
-const BASE: Record<string, number> = { serial: 56, subject: 175, chapter: 145, description: 220, link: 220, status: 165, files: 280 };
+const BASE: Record<string, number> = { serial: 56, subject: 160, chapter: 135, description: 210, link: 200, status: 160, files: 270 };
 const MINW = 56;
 
 const HICON: Record<string, string> = { serial: "#", subject: "📚", chapter: "📖", description: "📝", link: "🔗", status: "🚦", files: "📎" };
@@ -49,6 +49,33 @@ const COLS: [string, string][] = [
   ["serial", "Serial no"], ["subject", "Subject"], ["chapter", "Chapter"],
   ["description", "Short description"], ["link", "Link"], ["status", "Status / Date"],
 ];
+
+/* A text box that shows ALL of its text: it wraps and grows taller as the text (or the column) needs it */
+function AutoText({ value, label, onCommit }: { value: string; label: string; onCommit: (v: string) => void }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const fit = () => { const el = ref.current; if (!el) return; el.style.height = "auto"; el.style.height = el.scrollHeight + (el.offsetHeight - el.clientHeight) + "px"; };
+  useLayoutEffect(fit);
+  useEffect(() => {
+    // fit again once the page, fonts and column widths have settled, and when the window changes size
+    const raf = requestAnimationFrame(fit);
+    const t = setTimeout(fit, 300);
+    (document as any).fonts?.ready?.then(fit);
+    window.addEventListener("resize", fit);
+    return () => { cancelAnimationFrame(raf); clearTimeout(t); window.removeEventListener("resize", fit); };
+  }, []);
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    let w = el.clientWidth;
+    const ro = new ResizeObserver(() => { if (el.clientWidth !== w) { w = el.clientWidth; fit(); } }); // a column was dragged wider or narrower
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <textarea ref={ref} className="stinput stwrap" rows={1} defaultValue={value} aria-label={label}
+      onInput={fit}
+      onBlur={(e) => { const v = e.target.value.trim(); if (v !== value) onCommit(v); }} />
+  );
+}
 
 /* Choose file(s) from the computer, see their names, then press Save */
 function UploadCell({ label, onSave }: { label: string; onSave: (files: File[]) => Promise<void> }) {
@@ -112,10 +139,12 @@ export default function ScheduleTable(p: Props) {
     const val = (r[key] ?? "") as string;
     if (!p.isTeacher) {
       if (key === "link") return val ? <LinkView value={val} books={p.books} /> : <span />;
-      return <span>{val}</span>;
+      return <span className="wraptext">{val}</span>;
     }
     if (key === "link")
       return <LinkPicker value={val} books={p.books} onChange={(v) => p.onSave(r.id, { link: v || null })} />;
+    if (key === "description" || key === "chapter")
+      return <AutoText value={val} label={key} onCommit={(v) => p.onSave(r.id, { [key]: v } as Partial<Item>)} />;
     return (
       <input
         className="stinput"
