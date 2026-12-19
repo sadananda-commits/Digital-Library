@@ -624,3 +624,12 @@ a.lgbigbtn{color:#fff}
 .tctable th:nth-child(1){width:190px}.tctable th:nth-child(2){width:140px}.tctable th:nth-child(4){width:160px}.tctable th:nth-child(5){width:150px}
 .tctable td{overflow-wrap:break-word}
 @media(max-width:700px){.tctable th{width:auto!important}}
+
+/* V16: files shown directly in the teacher and student forms; readable buttons */
+.ansbtn,.ansbtn.has{color:#fff;border:0}
+.formfiles{margin:6px 0 14px}
+.formfiles .upbox{background:#f8fafc}
+.formfiles .thgrid .thumb{width:100%;max-width:220px;margin-top:6px}
+.formfiles .ansfile{margin-top:6px}
+.wzdesc{display:block;color:var(--ink);font-size:.92em;margin:2px 0 4px}
+.wzitem+.formfiles{margin-top:6px}

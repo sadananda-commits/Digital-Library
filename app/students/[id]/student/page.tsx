@@ -4,6 +4,7 @@ import { useParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { BUCKET, addDays, fmtDay, iso, openStored, uploadFiles } from "@/lib/schedule";
 import { LinkView } from "@/components/LinkPicker";
+import FileBoxes from "@/components/FileBoxes";
 import { LIBRARY_HREF, loadBooks, type BookRef } from "@/lib/links";
 import { ImageViewer, Thumb, isImg, useRotations } from "@/components/ImageViewer";
 import type { Item, SFile } from "@/components/ScheduleTable";
@@ -42,7 +43,6 @@ export default function StudentForm() {
   const [ready, setReady] = useState(false);
   const [isGuest, setIsGuest] = useState(true);
   const [dayFiles, setDayFiles] = useState<AFile[]>([]);        // all files of the day's rows (read-only view)
-  const [openId, setOpenId] = useState<string | null>(null);    // row whose Questions | Answers panel is open
   const [thumbs, setThumbs] = useState<Record<string, string>>({}); // file id -> signed URL (images)
   const [lb, setLb] = useState<{ title: string; list: AFile[]; i: number } | null>(null); // full-screen viewer
   const { rot, rotate } = useRotations(); // turned photos (remembered on this device)
@@ -106,21 +106,25 @@ export default function StudentForm() {
     setBusy(false); cancel(); setNote(msg); load();
   }
 
-  useEffect(() => { setOpenId(null); setThumbs({}); }, [day]);
+  useEffect(() => { setThumbs({}); }, [day]);
   const filesOf = (id: string, role: "teacher" | "student") => dayFiles.filter((f) => f.item_id === id && f.role === role);
-  async function togglePanel(it: Item) {
-    if (openId === it.id) { setOpenId(null); return; }
-    setOpenId(it.id);
-    const imgs = dayFiles.filter((f) => f.item_id === it.id && isImg(f.file_name) && !thumbs[f.id]);
+  /* thumbnails for every photo of the shown day, created at once (signed URLs are never stored) */
+  useEffect(() => {
+    const imgs = dayFiles.filter((f) => isImg(f.file_name) && !thumbs[f.id]);
     if (!imgs.length) return;
-    const { data, error } = await supabase.storage.from(BUCKET).createSignedUrls(imgs.map((f) => f.file_path), 3600);
-    if (error || !data) return setErr(error?.message || "Could not load the photos.");
-    setThumbs((t) => {
-      const n = { ...t };
-      data.forEach((d, i) => { if (d.signedUrl) n[imgs[i].id] = d.signedUrl; });
-      return n;
+    let dead = false;
+    supabase.storage.from(BUCKET).createSignedUrls(imgs.map((f) => f.file_path), 3600).then(({ data, error }) => {
+      if (dead) return;
+      if (error || !data) { setErr(error?.message || "Could not load the photos."); return; }
+      setThumbs((t) => {
+        const n = { ...t };
+        data.forEach((d, i) => { if (d.signedUrl) n[imgs[i].id] = d.signedUrl; });
+        return n;
+      });
     });
-  }
+    return () => { dead = true; };
+  }, [dayFiles]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /* full-screen viewer: opens inside the page, so "Back" returns to the same day's list */
   function viewFile(title: string, list: AFile[], f: AFile) {
     const imgs = list.filter((x) => isImg(x.file_name) && thumbs[x.id]);
@@ -269,41 +273,18 @@ export default function StudentForm() {
               <div className="wzitemtxt">
                 <b>{i + 1}. {it.subject || "(no subject)"}</b>
                 <small>{it.chapter}</small>
-                {!hw && <small>{it.description}</small>}
+                {it.description && <span className="wraptext wzdesc">{it.description}</span>}
                 {hw && <span className={"stbadge st-" + (it.status || "").toLowerCase().replace(/ /g, "-")}>{it.status}</span>}
               </div>
               <span>Open ›</span>
             </button>
-            <button type="button" className={"stbtn small ansbtn" + (qs.length + as.length ? " has" : "")}
-              onClick={() => togglePanel(it)} aria-expanded={openId === it.id}>
-              {hw ? "📥 Questions" : "📎 Teacher files"} ({qs.length}) · {hw ? "Answers" : "My files"} ({as.length}) {openId === it.id ? "▲" : "▼"}
-            </button>
-            {openId === it.id && (
-              <div className="anspanel">
-                <div className="anscols">
-                  {([
-                    [hw ? "Questions" : "Teacher files", qs, "No file attached."],
-                    [hw ? "Answers" : "My files", as, "You have not added anything yet."],
-                  ] as [string, AFile[], string][]).map(([label, list, empty]) => (
-                    <div key={label} className="anscol">
-                      <b className="anshead">{label} ({list.length})</b>
-                      {list.length === 0 && <p className="wzhint">{empty}</p>}
-                      {list.map((f) => (
-                        <div key={f.id} className="ansfile">
-                          {isImg(f.file_name) && thumbs[f.id] ? (
-                            <Thumb url={thumbs[f.id]} name={f.file_name} deg={rot[f.id] ?? 0}
-                            onRotate={(d) => rotate(f.id, d)} onOpen={() => viewFile(`${label} · ${it.subject || (hw ? "Homework" : "Class")}`, list, f)} />
-                          ) : (
-                            <button type="button" className="stlink" onClick={() => openFile(f)}>📄 {f.file_name}</button>
-                          )}
-                          {f.created_at && <small>{new Date(f.created_at).toLocaleString()}</small>}
-                        </div>
-                      ))}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+            <FileBoxes
+              leftLabel={hw ? "Questions" : "Teacher files"} left={qs}
+              rightLabel={hw ? "Answers" : "My files"} right={as}
+              rightEmpty="You have not added anything yet"
+              thumbs={thumbs} rot={rot} onRotate={rotate}
+              onView={(label, list, f) => viewFile(`${label} · ${it.subject || (hw ? "Homework" : "Class")}`, list, f)}
+              onOpen={openFile} />
           </div>
         );
       })}
