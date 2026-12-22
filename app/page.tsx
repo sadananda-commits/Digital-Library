@@ -249,7 +249,7 @@ export default function Home() {
     <header className="topbar">
       <button className="menubtn" onClick={() => setDrawer(true)} aria-label="Open menu">☰ <span>Menu</span></button>
       {Brand}
-      <span style={{ display: "flex", gap: 8, alignItems: "center" }}><a className="stbtn small" href="/puzzle" title="Puzzle">🧩 Puzzle</a><SignOutButton className="secondary small" /><span className="avatar" title={user}>{initial}</span></span>
+      <span style={{ display: "flex", gap: 8, alignItems: "center" }}><a className="stbtn small pztop" href="/puzzle" title="Puzzle">🧩 Puzzle</a><SignOutButton className="secondary small" /><span className="avatar" title={user}>{initial}</span></span>
     </header>
 
     <main className="home">
