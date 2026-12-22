@@ -42,6 +42,12 @@ export default function Start() {
             <span className="ico">🗓️</span><span>Go to Study Schedule<small>{guest ? "Classes and homework" : "Students, classes and homework"}</small></span>
           </a>
         ) : <div className="lgbigbtn skel" aria-hidden />}
+
+        {ready && (
+          <a className="lgbigbtn tile-a" href={guest ? "https://bhaktivedanta.vercel.app/portal?tab=myassignments" : "https://bhaktivedanta.vercel.app/parent-portal"}>
+            <span className="ico">📝</span><span>{guest ? "Go to Assignments for you" : "Go to Assignments"}<small>{guest ? "Work your teacher has given you" : "Assign chapters to students"}</small></span>
+          </a>
+        )}
       </div>
     </AppShell>
   );
