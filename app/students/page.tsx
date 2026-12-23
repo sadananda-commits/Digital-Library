@@ -1,4 +1,5 @@
 "use client";
+import WhoAmI from "@/components/WhoAmI";
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { PIN_LENGTH, validPin } from "@/lib/studentAuth";
@@ -105,7 +106,7 @@ export default function StudentsPage() {
         <h2>Students</h2>
         <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <button className="stbtn stplus" aria-label="Add student" title="Add student" onClick={() => setAdding((v) => !v)}>{adding ? "×" : "+"}</button>
-          <button className="stbtn" onClick={signOut}>Sign out</button>
+          <WhoAmI /><button className="stbtn" onClick={signOut}>Sign out</button>
         </span>
       </div>
       {msg && <p className="sterr" onClick={() => setMsg("")}>{msg}</p>}

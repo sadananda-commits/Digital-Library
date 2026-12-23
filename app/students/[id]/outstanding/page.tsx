@@ -1,4 +1,5 @@
 "use client";
+import WhoAmI from "@/components/WhoAmI";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -102,7 +103,7 @@ export default function Outstanding() {
         <a href={`/students/${sid}`} className="stbtn">← Study schedule</a>
         <a href={LIBRARY_HREF} className="stbtn">📚 Library</a>
         <h2 className="herotitle"><span className={"avt " + avClass(name)}>{initial(name)}</span><span>{name}<small>Outstanding · {items.length}</small></span></h2>
-        <span className="stright" style={{ display: "flex", gap: 8 }}><a className="stbtn" href={`/students/${sid}/topics`}>📋 Topics Covered</a><SignOutButton className="stbtn" /></span>
+        <span className="stright" style={{ display: "flex", gap: 8 }}><a className="stbtn" href={`/students/${sid}/topics`}>📋 Topics Covered</a><WhoAmI /><SignOutButton className="stbtn" /></span>
       </div>
       {err && <p className="sterr" onClick={() => setErr("")}>{err} (tap to dismiss)</p>}
       {note && <p className="stnote" onClick={() => setNote("")}>{note}</p>}

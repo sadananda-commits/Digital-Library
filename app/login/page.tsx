@@ -1,4 +1,5 @@
 "use client";
+import WhoAmI from "@/components/WhoAmI";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -133,7 +134,7 @@ export default function Login() {
 
   if (step === "role") return (
     <AppShell title="Who is logging in?"
-      right={me ? <button type="button" className="stbtn small" onClick={signOut}>Sign out</button> : undefined}>
+      right={me ? <span style={{ display: "flex", gap: 8 }}><WhoAmI /><button type="button" className="stbtn small" onClick={signOut}>Sign out</button></span> : undefined}>
       <div className="lgrole">
         {!ready ? (<>
           <div className="lgbigbtn skel" aria-hidden /><div className="lgbigbtn skel" aria-hidden />

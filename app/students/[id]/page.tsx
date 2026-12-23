@@ -1,4 +1,5 @@
 "use client";
+import WhoAmI from "@/components/WhoAmI";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -206,7 +207,7 @@ export default function StudentSchedule() {
           <span>{student.name}<small>Study Schedule</small></span></h2>
         <a href={`/students/${sid}/topics`} className="stbtn stright">📋 Topics Covered</a>
         <a href={`/students/${sid}/outstanding`} className="stbtn">⏳ Outstanding</a>
-        <SignOutButton className="stbtn" />
+        <WhoAmI /><SignOutButton className="stbtn" />
       </div>
 
       <div className="stlinks">

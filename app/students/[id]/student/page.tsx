@@ -1,4 +1,5 @@
 "use client";
+import WhoAmI from "@/components/WhoAmI";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -249,7 +250,7 @@ export default function StudentForm() {
           <a className="stbtn small" href={`/students/${sid}`}>← Table</a>
           <a className="stbtn small" href={LIBRARY_HREF}>📚 Library</a>
           <b>{student.name} · Student</b>
-          <button className="stbtn small" onClick={signOut}>Sign out</button>
+          <WhoAmI /><button className="stbtn small" onClick={signOut}>Sign out</button>
         </div>
         <div className="wzday">
           <button className="stbtn" onClick={() => setDay(addDays(day, -1))} aria-label="Previous day">‹</button>

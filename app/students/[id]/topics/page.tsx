@@ -1,4 +1,5 @@
 "use client";
+import WhoAmI from "@/components/WhoAmI";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -86,7 +87,7 @@ export default function TopicsCovered() {
         <h2 className="herotitle"><span className={"avt " + avClass(name)}>{initial(name)}</span><span>{name}<small>Topics Covered</small></span></h2>
         <span className="stright" style={{ display: "flex", gap: 8 }}>
           <a className="stbtn" href={`/students/${sid}/outstanding`}>⏳ Outstanding</a>
-          <SignOutButton className="stbtn" />
+          <WhoAmI /><SignOutButton className="stbtn" />
         </span>
       </div>
 

@@ -1,4 +1,5 @@
 "use client";
+import WhoAmI from "@/components/WhoAmI";
 
 import SignOutButton from "@/components/SignOutButton";
 import { useEffect, useMemo, useState } from "react";
@@ -249,7 +250,7 @@ export default function Home() {
     <header className="topbar">
       <button className="menubtn" onClick={() => setDrawer(true)} aria-label="Open menu">☰ <span>Menu</span></button>
       {Brand}
-      <span style={{ display: "flex", gap: 8, alignItems: "center" }}><a className="stbtn small pztop" href="/puzzle" title="Puzzle">🧩 Puzzle</a><SignOutButton className="secondary small" /><span className="avatar" title={user}>{initial}</span></span>
+      <span style={{ display: "flex", gap: 8, alignItems: "center" }}><a className="stbtn small pztop" href="/puzzle" title="Puzzle">🧩 Puzzle</a><WhoAmI /><SignOutButton className="secondary small" /><span className="avatar" title={user}>{initial}</span></span>
     </header>
 
     <main className="home">
@@ -262,14 +263,14 @@ export default function Home() {
     </main>
 
     {view === "library" && <LibraryView books={books} folders={folders} layout={layout} covers={covers} uid={uid} busy={busy} pct={pct}
-      onClose={() => setView("dash")} onOpen={open} onLayout={applyLayout} onNewFolder={newFolder} onRenameFolder={renameFolder} onDeleteFolder={deleteFolder}
+      onClose={() => window.location.assign("/start")} onOpen={open} onLayout={applyLayout} onNewFolder={newFolder} onRenameFolder={renameFolder} onDeleteFolder={deleteFolder}
       onVisibility={(b, v) => setVisibility(books.find(x => x.id === b.id) ?? (b as Book), v)} onDelete={b => deleteBook(books.find(x => x.id === b.id)!)}
       onPages={b => openPages(books.find(x => x.id === b.id)!)} onShare={b => shareLink(books.find(x => x.id === b.id)!)} />}
     {drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
     <aside className={`drawer ${drawer ? "show" : ""}`} aria-hidden={!drawer}>
       <div className="dhead">{Brand}<button className="secondary small" onClick={() => setDrawer(false)}>✕</button></div>
       <div className="duser"><span className="avatar">{initial}</span><div><small>Signed in as</small><br /><b>{user}</b></div></div>
-      <a className="dact" href="/start">🏠 Start page</a>
+      <a className="dact" href="/start">🏠 Dashboard</a>
       <button className="dact" onClick={() => { setDrawer(false); setView("library"); }}>📚 Books ({books.length})</button>
       {!guest && <button className="dact" onClick={() => { setDrawer(false); setModal("add"); }}>＋ Add a book</button>}
       <button className="dact" onClick={openNotes}>📝 My notes</button>

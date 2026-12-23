@@ -1,4 +1,5 @@
 "use client";
+import WhoAmI from "@/components/WhoAmI";
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import AppShell from "@/components/AppShell";
@@ -32,7 +33,7 @@ export default function Start() {
   }, [supabase]);
 
   return (
-    <AppShell title={guest && name ? `Hello ${name}` : "Welcome"} right={<SignOutButton />}>
+    <AppShell title={guest && name ? `Hello ${name}` : "Welcome"} right={<span style={{ display: "flex", gap: 8 }}><WhoAmI /><SignOutButton /></span>}>
       <div className="lgrole">
         <a className="lgbigbtn tile-a" href={LIBRARY_HREF}>
           <span className="ico">📚</span><span>Go to Library<small>All books</small></span>

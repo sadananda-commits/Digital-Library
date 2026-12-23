@@ -1,7 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { LIBRARY_HREF } from "@/lib/links";
 
 type Mode = "mul" | "sqrt" | "cbrt";
 type Q = { text: string; answer: number; given?: string };
@@ -120,7 +119,7 @@ export default function Puzzle() {
     <main className="pz">
       <style>{CSS}</style>
       <div className="wrap">
-        <header><a href={LIBRARY_HREF}>← Library</a><b>🧩 Puzzle</b><span className="pill">⭐ {points}</span></header>
+        <header><a href="/start">← Dashboard</a><b>🧩 Puzzle</b><span className="pill">⭐ {points}</span></header>
 
         {!qs.length && <section>
           <h1>Beat the clock</h1>
