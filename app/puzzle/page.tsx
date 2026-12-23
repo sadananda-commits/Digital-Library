@@ -11,7 +11,9 @@ const MODES: Record<Mode, { label: string; icon: string }> = {
   cbrt: { label: "∛ Cube root", icon: "∛" },
 };
 const LEVELS = [{ level: 1, from: 1, to: 10 }, { level: 2, from: 11, to: 20 }, { level: 3, from: 21, to: 30 }];
-type Score = { name: string; points: number; mode: Mode };
+type Score = { name: string; points: number; mode: Mode; level: number; attempted: number | null; correct: number | null; range_from: number | null; range_to: number | null; created_at: string };
+const day = (d: Date) => d.toLocaleDateString("en-CA"); // YYYY-MM-DD in local time
+const ago = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return day(d); };
 const rand = (a: number, b: number) => a + Math.floor(Math.random() * (b - a + 1));
 
 function make(mode: Mode, a: number, b: number): Q[] {
@@ -59,7 +61,13 @@ export default function Puzzle() {
   const [mode, setMode] = useState<Mode>("mul");
   const [level, setLevel] = useState(1);
   const [player, setPlayer] = useState("");
-  const [board, setBoard] = useState<Score[]>([]);
+  const [rows, setRows] = useState<Score[]>([]);
+  const [from, setFrom] = useState("1");
+  const [to, setTo] = useState("10");
+  const [since, setSince] = useState(ago(29));
+  const [until, setUntil] = useState(ago(0));
+  const [lv, setLv] = useState(0); // filter: 0 = all levels
+  const [who, setWho] = useState(""); // filter: "" = all players
   const [boardMsg, setBoardMsg] = useState("");
   const stored = useRef(true); // this round's score already sent
   const [qs, setQs] = useState<Q[]>([]);
@@ -73,24 +81,28 @@ export default function Puzzle() {
   const typedRef = useRef("");
   const done = useRef(-1); // question already marked
   const playing = qs.length > 0 && i < COUNT;
-  const key = `puzzle.best.${mode}.L${level}.${player.trim().toLowerCase()}`;
+  const key = `puzzle.best.${mode}.L${level}.${from}-${to}.${player.trim().toLowerCase()}`;
   const put = (v: string) => { typedRef.current = v; setTyped(v); };
 
   const loadBoard = useCallback(async () => {
-    const { data, error } = await supabase.from("puzzle_scores").select("name,points,mode")
-      .eq("level", level).order("points", { ascending: false }).order("created_at").limit(200);
-    if (error) return setBoardMsg("Leaderboard is not available yet.");
-    const seen = new Set<string>(); // each person once, with their highest score
-    setBoard(((data ?? []) as Score[]).filter((r) => { const k = r.name.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 5));
-    setBoardMsg("");
-  }, [supabase, level]);
-  useEffect(() => { setBoard([]); loadBoard(); }, [loadBoard]);
+    if (!since || !until) return;
+    const end = new Date(until + "T00:00"); end.setDate(end.getDate() + 1);
+    let q = supabase.from("puzzle_scores").select("name,points,mode,level,attempted,correct,range_from,range_to,created_at")
+      .gte("created_at", new Date(since + "T00:00").toISOString()).lt("created_at", end.toISOString());
+    if (lv) q = q.eq("level", lv);
+    const { data, error } = await q.order("created_at", { ascending: false }).limit(1000);
+    if (error) return setBoardMsg("Scores are not available: " + error.message);
+    setRows((data ?? []) as Score[]); setBoardMsg("");
+  }, [supabase, since, until, lv]);
+  useEffect(() => { loadBoard(); }, [loadBoard]);
+  function chooseLevel(n: number) { setLevel(n); setFrom(String(LEVELS[n - 1].from)); setTo(String(LEVELS[n - 1].to)); setErr(""); }
 
   function start() {
     if (!player.trim()) return setErr("Enter the name of the person playing.");
-    const { from, to } = LEVELS[level - 1];
+    const l = LEVELS[level - 1], a = Number(from), b = Number(to);
+    if (!Number.isInteger(a) || !Number.isInteger(b) || a < l.from || b > l.to || a > b) return setErr(`Level ${level}: choose a range between ${l.from} and ${l.to}.`);
     try { setBest(Number(localStorage.getItem(key)) || 0); } catch {}
-    done.current = -1; stored.current = false; put(""); setErr(""); setLast(""); setPoints(0); setStreak(0); setI(0); setQs(make(mode, from, to));
+    done.current = -1; stored.current = false; put(""); setErr(""); setLast(""); setPoints(0); setStreak(0); setI(0); setQs(make(mode, a, b));
   }
 
   const submit = useCallback((secondsLeft: number) => {
@@ -135,25 +147,44 @@ export default function Puzzle() {
     if (!finished || stored.current) return;
     stored.current = true;
     if (points > best) { try { localStorage.setItem(key, String(points)); } catch {} }
-    if (!points) return;
-    supabase.from("puzzle_scores").insert({ name: player.trim().slice(0, 30), level, mode, points }).then(({ error }: { error: { message: string } | null }) => {
+    const attempted = qs.filter((q) => q.given).length;
+    if (!attempted) return;
+    supabase.from("puzzle_scores").insert({ name: player.trim().slice(0, 30), level, mode, points, attempted, correct, range_from: Number(from), range_to: Number(to) }).then(({ error }: { error: { message: string } | null }) => {
       if (error) setBoardMsg("Score not saved: " + error.message); else loadBoard();
     });
   }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const colour = left / secs > 0.5 ? "#34d399" : left / secs > 0.25 ? "#fbbf24" : "#fb7185";
+  const shown = who ? rows.filter((r) => r.name === who) : rows;
+  const names = Array.from(new Set(rows.map((r) => r.name))).sort();
+  const seen = new Set<string>();
+  const top = [...shown].sort((a, b) => b.points - a.points).filter((r) => !seen.has(r.name) && !!seen.add(r.name)).slice(0, 5);
+  const daily = new Map<string, { date: string; name: string; levels: Set<string>; rounds: number; attempted: number; correct: number; points: number }>();
+  shown.forEach((r) => {
+    const date = day(new Date(r.created_at)), k = date + "|" + r.name;
+    const t = daily.get(k) ?? { date, name: r.name, levels: new Set<string>(), rounds: 0, attempted: 0, correct: 0, points: 0 };
+    t.levels.add(`L${r.level}${r.range_from ? ` (${r.range_from}–${r.range_to})` : ""}`);
+    t.rounds++; t.attempted += r.attempted ?? 0; t.correct += r.correct ?? 0; t.points += r.points;
+    daily.set(k, t);
+  });
+  const stats = Array.from(daily.values()).sort((a, b) => b.date.localeCompare(a.date) || b.points - a.points);
+  const total = (k: "attempted" | "points" | "rounds") => stats.reduce((n, t) => n + t[k], 0);
   return (
     <main className="pz">
       <style>{CSS}</style>
-      <div className={"wrap"}>
+      <div className="wrap">
         <header><a href="/start">← Dashboard</a><b>🧩 Puzzle</b><span className="pill">⭐ {points}</span></header>
-        <div className="cols"><div>
+        <div className="cols"><div className="game">
 
         {!qs.length && <section>
           <h1>Beat the clock</h1>
           <p className="sub">{COUNT} questions · {secs} seconds each</p>
           <div className="modes">{(Object.keys(MODES) as Mode[]).map((m) => <button key={m} className={m === mode ? "on" : ""} onClick={() => setMode(m)}><i>{MODES[m].label.split(" ")[0]}</i>{MODES[m].label.slice(MODES[m].label.indexOf(" ") + 1)}</button>)}</div>
-          <div className="modes">{LEVELS.map((l) => <button key={l.level} className={l.level === level ? "on" : ""} onClick={() => setLevel(l.level)}><i>L{l.level}</i>{l.from}–{l.to}</button>)}</div>
+          <div className="modes">{LEVELS.map((l) => <button key={l.level} className={l.level === level ? "on" : ""} onClick={() => chooseLevel(l.level)}><i>L{l.level}</i>{l.from}–{l.to}</button>)}</div>
+          <div className="card row">
+            <label>Range from<input type="number" min={LEVELS[level - 1].from} max={LEVELS[level - 1].to} value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+            <label>to<input type="number" min={LEVELS[level - 1].from} max={LEVELS[level - 1].to} value={to} onChange={(e) => setTo(e.target.value)} /></label>
+          </div>
           <div className="card"><label>Who is playing?<input type="text" maxLength={30} value={player} onChange={(e) => { setPlayer(e.target.value); setErr(""); }} /></label></div>
           {err && <p role="alert">{err}</p>}
           <button className="go" onClick={start}>▶ Start quiz</button>
@@ -196,27 +227,48 @@ export default function Puzzle() {
         </section>}
         </div>
         <aside className="card">
-          <h2>🏆 Level {level} · Top 5</h2>
-          {board.map((r, n) => <p className="miss" key={r.name}><span>{["🥇", "🥈", "🥉", "4.", "5."][n]} {r.name} <small>{MODES[r.mode]?.icon}</small></span><b>{r.points}</b></p>)}
-          {!board.length && !boardMsg && <p className="sub">No scores yet. Be the first!</p>}
+          <h2>🏆 Top 5 · {lv ? `Level ${lv}` : "All levels"}</h2>
+          {top.map((r, n) => <p className={"miss rank" + n} key={r.name}><span>{["🥇", "🥈", "🥉", "4.", "5."][n]} {r.name} <small>{MODES[r.mode]?.icon} L{r.level}</small></span><b>{r.points}</b></p>)}
+          {!top.length && !boardMsg && <p className="sub">No scores for these filters yet.</p>}
           <p className="sub" role="status">{boardMsg}</p>
         </aside></div>
+
+        {!playing && <section className="card history">
+          <h2>📊 Progress</h2>
+          <div className="filters">
+            <label>From date<input type="date" value={since} max={until} onChange={(e) => setSince(e.target.value)} /></label>
+            <label>To date<input type="date" value={until} min={since} onChange={(e) => setUntil(e.target.value)} /></label>
+            <label>Level<select value={lv} onChange={(e) => setLv(Number(e.target.value))}><option value={0}>All levels</option>{LEVELS.map((l) => <option key={l.level} value={l.level}>Level {l.level}</option>)}</select></label>
+            <label>Player<select value={who} onChange={(e) => setWho(e.target.value)}><option value="">All players</option>{names.map((n) => <option key={n}>{n}</option>)}</select></label>
+          </div>
+          <div className="stats four"><div><b>{total("rounds")}</b>Rounds</div><div><b>{total("attempted")}</b>Attempted</div><div><b>{total("points")}</b>Points</div><div><b>{stats.length}</b>Player-days</div></div>
+          <div className="scroll"><table>
+            <thead><tr><th>Date</th><th>Player</th><th>Level (range)</th><th>Rounds</th><th>Attempted</th><th>Correct</th><th>Points that day</th></tr></thead>
+            <tbody>{stats.map((t) => <tr key={t.date + t.name}><td>{t.date}</td><td>{t.name}</td><td>{Array.from(t.levels).join(", ")}</td><td>{t.rounds}</td><td>{t.attempted}</td><td>{t.correct}</td><td><b>{t.points}</b></td></tr>)}</tbody>
+          </table></div>
+          {!stats.length && <p className="sub">Nothing played in this period.</p>}
+          {rows.length === 1000 && <p className="sub">Showing the latest 1000 rounds. Choose a shorter period for full totals.</p>}
+        </section>}
       </div>
     </main>
   );
 }
 
 const CSS = `.pz{position:fixed;inset:0;overflow:auto;z-index:50;color:#fff;text-align:center;background:radial-gradient(circle at 20% 0,#6d28d9,transparent 55%),radial-gradient(circle at 100% 100%,#0e7490,transparent 50%),#0b0b24}
-.pz .cols{display:grid;grid-template-columns:minmax(0,440px) 280px;gap:24px;justify-content:center;align-items:start}.pz aside h2{font-size:18px;color:#fff;margin:4px 0}@media(max-width:760px){.pz .cols{grid-template-columns:minmax(0,1fr)}}
-.pz .wrap{max-width:780px;margin:0 auto;padding:14px 16px 32px}.pz header{display:flex;justify-content:space-between;align-items:center}.pz a{color:#c7d2fe;text-decoration:none}
+.pz .cols{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px;justify-content:center;align-items:start}.pz aside h2{font-size:18px;color:#fff;margin:4px 0}@media(max-width:760px){.pz .cols{grid-template-columns:minmax(0,1fr)}}
+.pz .wrap{max-width:1040px;padding-bottom:200px!important;margin:0 auto;padding:14px 16px 32px}.pz header{display:flex;justify-content:space-between;align-items:center}.pz a{color:#c7d2fe;text-decoration:none}
 .pz h1{font-size:34px;margin:18px 0 4px;color:#fff}.pz .sub{color:#a5b4fc;margin:6px 0}.pz .pill{background:#ffffff1f;border-radius:99px;padding:6px 14px;font-weight:800}
 .pz button{width:100%;border:1px solid #ffffff26;border-radius:16px;padding:14px;margin-top:8px;font:inherit;font-weight:800;color:#fff;background:#ffffff14;cursor:pointer;touch-action:manipulation}
 .pz button:active{transform:scale(.95)}.pz button:disabled{opacity:.4}.pz button.go{background:linear-gradient(135deg,#f472b6,#8b5cf6);border:0;font-size:20px;box-shadow:0 10px 26px #8b5cf666}
 .pz .modes,.pz .keys,.pz .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}.pz .modes i{display:block;font-size:28px;font-style:normal}.pz .modes .on{background:#8b5cf6;border-color:#fff}
 .pz .card,.pz .stats div,.pz .miss{background:#ffffff12;border:1px solid #ffffff1f;border-radius:18px;padding:12px;margin:12px 0}.pz .row{display:flex;gap:10px}.pz label{flex:1;color:#c7d2fe}
-.pz input[type=text]{display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:10px;font-size:22px;text-align:center;color:#fff;background:#0b0b24;border:1px solid #6366f1;border-radius:12px}.pz input[type=range]{width:100%;accent-color:#f472b6}
+.pz input[type=number],.pz input[type=date],.pz select,.pz input[type=text]{display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:10px;font-size:22px;text-align:center;color:#fff;background:#0b0b24;border:1px solid #6366f1;border-radius:12px}.pz input[type=range]{width:100%;accent-color:#f472b6}
 .pz .dots{display:flex;gap:5px;margin:14px 0}.pz .dots i{flex:1;height:7px;border-radius:9px;background:#ffffff26}.pz .dots .now{background:#fff}.pz .dots .ok{background:#34d399}.pz .dots .no{background:#fb7185}
 .pz .ring{position:relative;width:110px;margin:0 auto}.pz svg{display:block;transform:rotate(-90deg)}.pz circle{fill:none;stroke:#ffffff1f;stroke-width:10;stroke-linecap:round}.pz .ring b{position:absolute;inset:0;display:grid;place-items:center;font-size:36px}
 .pz .q{font-size:56px;font-weight:900;animation:pop .25s}.pz .a{font-size:34px;font-weight:800;min-height:50px;border-radius:16px;background:#ffffff14}.pz .keys button{font-size:24px;margin:0}
 .pz .stats b{display:block;font-size:26px}.pz .trophy{font-size:80px;animation:pop .5s}.pz .miss{display:flex;justify-content:space-between;margin:6px 0}
+.pz .game,.pz aside{min-width:0}.pz .game section{max-width:520px;margin:0 auto}.pz aside{text-align:left}.pz .miss{gap:8px;align-items:center}.pz .rank0{background:#fbbf2433;border-color:#fbbf24}
+.pz .history{margin-top:20px;text-align:left}.pz .history h2{margin:4px 0 10px;color:#fff}.pz .filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.pz .stats.four{grid-template-columns:repeat(auto-fit,minmax(110px,1fr));text-align:center}.pz .scroll{overflow-x:auto}.pz table{width:100%;border-collapse:collapse;font-size:14px;white-space:nowrap}
+.pz th,.pz td{padding:10px;border-bottom:1px solid #ffffff1f;text-align:left}.pz th{color:#a5b4fc}.pz td:nth-child(n+4),.pz th:nth-child(n+4){text-align:right}
 @keyframes pop{from{transform:scale(.6);opacity:0}}`;
