@@ -172,7 +172,7 @@ export default function Puzzle() {
   return (
     <main className="pz">
       <style>{CSS}</style>
-      <div className="wrap">
+      <div className={"wrap" + (playing ? " play" : finished ? " done" : "")}>
         <header><a href="/start">← Dashboard</a><b>🧩 Puzzle</b><span className="pill">⭐ {points}</span></header>
         <div className="cols"><div className="game">
 
@@ -181,11 +181,11 @@ export default function Puzzle() {
           <p className="sub">{COUNT} questions · {secs} seconds each</p>
           <div className="modes">{(Object.keys(MODES) as Mode[]).map((m) => <button key={m} className={m === mode ? "on" : ""} onClick={() => setMode(m)}><i>{MODES[m].label.split(" ")[0]}</i>{MODES[m].label.slice(MODES[m].label.indexOf(" ") + 1)}</button>)}</div>
           <div className="modes">{LEVELS.map((l) => <button key={l.level} className={l.level === level ? "on" : ""} onClick={() => chooseLevel(l.level)}><i>L{l.level}</i>{l.from}–{l.to}</button>)}</div>
-          <div className="card row">
+          <div className="card setup">
             <label>Range from<input type="number" min={LEVELS[level - 1].from} max={LEVELS[level - 1].to} value={from} onChange={(e) => setFrom(e.target.value)} /></label>
             <label>to<input type="number" min={LEVELS[level - 1].from} max={LEVELS[level - 1].to} value={to} onChange={(e) => setTo(e.target.value)} /></label>
+            <label>Who is playing?<input type="text" maxLength={30} value={player} onChange={(e) => { setPlayer(e.target.value); setErr(""); }} /></label>
           </div>
-          <div className="card"><label>Who is playing?<input type="text" maxLength={30} value={player} onChange={(e) => { setPlayer(e.target.value); setErr(""); }} /></label></div>
           {err && <p role="alert">{err}</p>}
           <button className="go" onClick={start}>▶ Start quiz</button>
           {teacher && <div className="card">
@@ -226,12 +226,12 @@ export default function Puzzle() {
           <button onClick={() => { setQs([]); setPoints(0); }}>Change level or player</button>
         </section>}
         </div>
-        <aside className="card">
+        {!playing && <aside className="card">
           <h2>🏆 Top 5 · {lv ? `Level ${lv}` : "All levels"}</h2>
           {top.map((r, n) => <p className={"miss rank" + n} key={r.name}><span>{["🥇", "🥈", "🥉", "4.", "5."][n]} {r.name} <small>{MODES[r.mode]?.icon} L{r.level}</small></span><b>{r.points}</b></p>)}
           {!top.length && !boardMsg && <p className="sub">No scores for these filters yet.</p>}
           <p className="sub" role="status">{boardMsg}</p>
-        </aside></div>
+        </aside>}</div>
 
         {!playing && <section className="card history">
           <h2>📊 Progress</h2>
@@ -254,21 +254,30 @@ export default function Puzzle() {
   );
 }
 
-const CSS = `.pz{position:fixed;inset:0;overflow:auto;z-index:50;color:#fff;text-align:center;background:radial-gradient(circle at 20% 0,#6d28d9,transparent 55%),radial-gradient(circle at 100% 100%,#0e7490,transparent 50%),#0b0b24}
-.pz .cols{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px;justify-content:center;align-items:start}.pz aside h2{font-size:18px;color:#fff;margin:4px 0}@media(max-width:760px){.pz .cols{grid-template-columns:minmax(0,1fr)}}
-.pz .wrap{max-width:1040px;padding-bottom:200px!important;margin:0 auto;padding:14px 16px 32px}.pz header{display:flex;justify-content:space-between;align-items:center}.pz a{color:#c7d2fe;text-decoration:none}
-.pz h1{font-size:34px;margin:18px 0 4px;color:#fff}.pz .sub{color:#a5b4fc;margin:6px 0}.pz .pill{background:#ffffff1f;border-radius:99px;padding:6px 14px;font-weight:800}
-.pz button{width:100%;border:1px solid #ffffff26;border-radius:16px;padding:14px;margin-top:8px;font:inherit;font-weight:800;color:#fff;background:#ffffff14;cursor:pointer;touch-action:manipulation}
-.pz button:active{transform:scale(.95)}.pz button:disabled{opacity:.4}.pz button.go{background:linear-gradient(135deg,#f472b6,#8b5cf6);border:0;font-size:20px;box-shadow:0 10px 26px #8b5cf666}
-.pz .modes,.pz .keys,.pz .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}.pz .modes i{display:block;font-size:28px;font-style:normal}.pz .modes .on{background:#8b5cf6;border-color:#fff}
-.pz .card,.pz .stats div,.pz .miss{background:#ffffff12;border:1px solid #ffffff1f;border-radius:18px;padding:12px;margin:12px 0}.pz .row{display:flex;gap:10px}.pz label{flex:1;color:#c7d2fe}
-.pz input[type=number],.pz input[type=date],.pz select,.pz input[type=text]{display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:10px;font-size:22px;text-align:center;color:#fff;background:#0b0b24;border:1px solid #6366f1;border-radius:12px}.pz input[type=range]{width:100%;accent-color:#f472b6}
-.pz .dots{display:flex;gap:5px;margin:14px 0}.pz .dots i{flex:1;height:7px;border-radius:9px;background:#ffffff26}.pz .dots .now{background:#fff}.pz .dots .ok{background:#34d399}.pz .dots .no{background:#fb7185}
-.pz .ring{position:relative;width:110px;margin:0 auto}.pz svg{display:block;transform:rotate(-90deg)}.pz circle{fill:none;stroke:#ffffff1f;stroke-width:10;stroke-linecap:round}.pz .ring b{position:absolute;inset:0;display:grid;place-items:center;font-size:36px}
-.pz .q{font-size:56px;font-weight:900;animation:pop .25s}.pz .a{font-size:34px;font-weight:800;min-height:50px;border-radius:16px;background:#ffffff14}.pz .keys button{font-size:24px;margin:0}
-.pz .stats b{display:block;font-size:26px}.pz .trophy{font-size:80px;animation:pop .5s}.pz .miss{display:flex;justify-content:space-between;margin:6px 0}
-.pz .game,.pz aside{min-width:0}.pz .game section{max-width:520px;margin:0 auto}.pz aside{text-align:left}.pz .miss{gap:8px;align-items:center}.pz .rank0{background:#fbbf2433;border-color:#fbbf24}
-.pz .history{margin-top:20px;text-align:left}.pz .history h2{margin:4px 0 10px;color:#fff}.pz .filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
-.pz .stats.four{grid-template-columns:repeat(auto-fit,minmax(110px,1fr));text-align:center}.pz .scroll{overflow-x:auto}.pz table{width:100%;border-collapse:collapse;font-size:14px;white-space:nowrap}
-.pz th,.pz td{padding:10px;border-bottom:1px solid #ffffff1f;text-align:left}.pz th{color:#a5b4fc}.pz td:nth-child(n+4),.pz th:nth-child(n+4){text-align:right}
-@keyframes pop{from{transform:scale(.6);opacity:0}}`;
+const CSS = `body:has(.pz) .dbfab{display:none}
+.pz{position:fixed;inset:0;overflow:auto;z-index:50;color:#fff;text-align:center;font-size:14px;line-height:1.4;background:radial-gradient(circle at 20% 0,#6d28d9,transparent 55%),radial-gradient(circle at 100% 100%,#0e7490,transparent 50%),#0b0b24}
+.pz *{box-sizing:border-box}.pz p{margin:6px 0}.pz a{color:#c7d2fe;text-decoration:none}.pz small{font-size:11px;color:#a5b4fc}
+.pz .wrap{max-width:920px;margin:0 auto;padding:12px 14px 96px}
+.pz header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;margin-bottom:12px}.pz header a{justify-self:start}.pz header b{font-size:17px}.pz .pill{justify-self:end;background:#ffffff1f;border-radius:99px;padding:3px 12px;font-weight:700}
+.pz h1{font-size:20px;margin:0;color:#fff}.pz h2{font-size:14px;margin:0 0 8px;color:#fff;text-align:left}.pz .sub{font-size:12px;color:#a5b4fc}
+.pz .cols{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:14px;align-items:start}.pz .game,.pz aside{min-width:0}
+.pz .card{background:#ffffff0f;border:1px solid #ffffff1f;border-radius:14px;padding:12px;margin:8px 0}.pz aside.card{margin:0;text-align:left}
+.pz button{width:100%;border:1px solid #ffffff26;border-radius:10px;padding:8px;margin-top:6px;font:inherit;font-weight:700;color:#fff;background:#ffffff14;cursor:pointer;touch-action:manipulation}
+.pz button:active{transform:scale(.96)}.pz button:disabled{opacity:.4}.pz button.go{background:linear-gradient(135deg,#f472b6,#8b5cf6);border:0;box-shadow:0 6px 18px #8b5cf655}
+.pz .modes,.pz .keys,.pz .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}.pz .modes button{margin:0;font-size:13px}.pz .modes i{display:block;font-size:17px;font-style:normal}.pz .modes .on{background:#8b5cf6;border-color:#fff}
+.pz .setup{display:grid;grid-template-columns:1fr 1fr 2fr;gap:8px}.pz label{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:12px;color:#c7d2fe;text-align:left}
+.pz input[type=number],.pz input[type=text],.pz input[type=date],.pz select{width:100%;height:36px;margin:0;padding:6px 8px;font-size:14px;color:#fff;color-scheme:dark;background:#0b0b24;border:1px solid #6366f1;border-radius:8px}.pz input[type=range]{width:100%;accent-color:#f472b6}
+.pz .miss{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:5px 0;padding:7px 10px;border-radius:10px;background:#ffffff12;border:1px solid #ffffff14}.pz .rank0{background:#fbbf2426;border-color:#fbbf24}
+.pz .history{margin-top:14px;text-align:left}.pz .filters{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.pz .stats.four{grid-template-columns:repeat(4,1fr);text-align:center}.pz .stats div{background:#ffffff12;border-radius:10px;padding:6px;font-size:11px;color:#a5b4fc}.pz .stats b{display:block;font-size:17px;color:#fff}
+.pz .scroll{overflow-x:auto}.pz table{width:100%;border-collapse:collapse;font-size:12.5px;white-space:nowrap}.pz th,.pz td{padding:7px 8px;border-bottom:1px solid #ffffff17;text-align:left}.pz th{color:#a5b4fc;font-weight:600}.pz td:nth-child(n+4),.pz th:nth-child(n+4){text-align:right}
+.pz .dots{display:flex;gap:5px;margin:8px 0 14px}.pz .dots i{flex:1;height:6px;border-radius:9px;background:#ffffff26}.pz .dots .now{background:#fff}.pz .dots .ok{background:#34d399}.pz .dots .no{background:#fb7185}
+.pz .ring{position:relative;width:clamp(80px,15vh,140px);margin:0 auto}.pz svg{display:block;width:100%;transform:rotate(-90deg)}.pz circle{fill:none;stroke:#ffffff1f;stroke-width:9;stroke-linecap:round}.pz .ring b{position:absolute;inset:0;display:grid;place-items:center;font-size:clamp(28px,5vh,46px)}
+/* playing: the game takes the whole screen */
+.pz .play .cols{grid-template-columns:minmax(0,1fr);max-width:600px;margin:0 auto}.pz .play{padding-bottom:16px}
+.pz .q{font-size:clamp(48px,11vh,90px);font-weight:900;line-height:1.15;animation:pop .25s}.pz .a{font-size:clamp(28px,5vh,42px);font-weight:800;border-radius:12px;background:#ffffff14}
+.pz .keys{gap:10px}.pz .keys button{margin:0;height:clamp(46px,8.5vh,72px);font-size:clamp(20px,3.5vh,30px)}
+/* finished: a small result card */
+.pz .done .game section{max-width:420px;margin:0 auto}.pz .trophy{font-size:36px;animation:pop .5s}
+@media(max-width:700px){.pz .cols{grid-template-columns:minmax(0,1fr)}.pz .filters{grid-template-columns:1fr 1fr}.pz .setup{grid-template-columns:1fr 1fr}.pz .setup label:last-child{grid-column:1/-1}}
+@keyframes pop{from{transform:scale(.7);opacity:0}}`;
