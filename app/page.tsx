@@ -75,7 +75,10 @@ export default function Home() {
     setLayout(lm);
   }
   useEffect(() => { refresh(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
-  useEffect(() => { if (new URLSearchParams(window.location.search).get("books")) setView("library"); }, []); // "Library" buttons open the full book list
+  useEffect(() => { // the bare address goes to the Dashboard; "/?books=1" still opens the books
+    if (!window.location.search && !window.location.hash) window.location.replace("/start");
+    else if (new URLSearchParams(window.location.search).get("books")) setView("library");
+  }, []); // "Library" buttons open the full book list
 
   async function submitAuth(e: React.FormEvent) {
     e.preventDefault();
